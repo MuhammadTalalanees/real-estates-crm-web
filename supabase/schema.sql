@@ -10,7 +10,7 @@
 --                  contact / owner / original message / source group HIDDEN,
 --                  videos NAHI milti.
 --   * PREMIUM    : sab properties, sab fields, videos bhi.
---   * Signup par default: Light plan, 14 din trial.
+--   * Signup par default: Light plan, 7 din trial.
 --
 -- Istemaal: Supabase Dashboard -> SQL Editor -> ye poori file paste karke Run.
 -- File idempotent hai jahan mumkin ho (dobara chalane se data delete nahi hota,
@@ -673,7 +673,7 @@ create policy audit_log_insert on public.audit_log
 
 -- ----------------------------------------------------------------------------
 -- 6a. Signup trigger: auth.users mein naya user bane to profiles row khud
---     ban jaye — role subscriber, plan light, 14 din trial.
+--     ban jaye — role subscriber, plan light, 7 din trial.
 --     full_name signup metadata se aata hai agar frontend ne bheja ho.
 -- ----------------------------------------------------------------------------
 create or replace function public.handle_new_user()
@@ -691,7 +691,7 @@ begin
              new.raw_user_meta_data ->> 'name'),
     'subscriber',
     'light',
-    now() + interval '14 days',
+    now() + interval '7 days',
     20
   )
   on conflict (id) do nothing;
@@ -716,7 +716,7 @@ select
            u.raw_user_meta_data ->> 'name'),
   'subscriber',
   'light',
-  now() + interval '14 days',
+  now() + interval '7 days',
   20
 from auth.users u
 on conflict (id) do nothing;
