@@ -194,9 +194,9 @@ function renderAuth(mode = "login") {
 function renderShell() {
   $("#app").innerHTML = `<div id="layout">
     <aside id="side"><h1>Real Estate CRM</h1><p class="sub">Master Inventory</p>
-      <nav>${MODULES.map(([k, label]) =>
-        `<button data-v="${k}" class="${view === k ? "on" : ""}">${label}${
-          k === "inbox" && !isAdmin() ? " 🔒" : ""}${k === "users" && !isAdmin() ? " 🔒" : ""}</button>`).join("")}
+      <nav>${MODULES.filter(([k]) => isAdmin() || (k !== "inbox" && k !== "users"))
+        .map(([k, label]) =>
+        `<button data-v="${k}" class="${view === k ? "on" : ""}">${label}</button>`).join("")}
       </nav>
       <div style="margin:16px 8px" class="mut">
         <div style="color:#fff">${esc(profile.full_name || profile.email || user.email)}</div>
@@ -219,11 +219,12 @@ function renderShell() {
 }
 
 function render() {
+  if (!isAdmin() && (view === "inbox" || view === "users")) view = "dashboard";
   $("#vtitle").textContent = MODULES.find(m => m[0] === view)[1];
   $("#banner").innerHTML = !isPremium() ? `<div class="banner">
     <b>Light Plan</b> — you can view 20 properties per day. Contact details and videos are hidden.
     ${cache.locked ? `<b>${cache.locked} properties are locked.</b>` : ""}
-    Contact the master admin to upgrade to Premium and unlock all properties, contacts and videos.</div>` : "";
+    Contact support to upgrade to Premium and unlock all properties, contacts and videos.</div>` : "";
   ({ dashboard: vDashboard, inventory: vInventory, inbox: vInbox, leads: vLeads,
      followups: vFollowups, matching: vMatching, deals: vDeals, dealers: vDealers,
      commission: vCommission, reports: vReports, users: vUsers, settings: vSettings
@@ -429,11 +430,7 @@ function exportCsv(list) {
 /* ================= WhatsApp inbox (master admin) ================= */
 let inboxParsed = null;
 function vInbox() {
-  if (!isAdmin()) {
-    $("#view").innerHTML = empty("🔒 The WhatsApp Deal Inbox is for the master admin only. " +
-      "The admin adds properties to the master inventory, and you can view them in Property Inventory.");
-    return;
-  }
+  if (!isAdmin()) { view = "inventory"; render(); return; }
   $("#view").innerHTML = `<div class="card">
     <label>Paste the WhatsApp message</label>
     <textarea id="w-msg" rows="5" placeholder="Example: 240 sq yards plot, Bahria Town Karachi, Precinct 12, demand 1.25 crore, contact 0300-1234567"></textarea>
@@ -785,7 +782,7 @@ function vReports() {
 
 /* ================= users (admin) & settings ================= */
 function vUsers() {
-  if (!isAdmin()) { $("#view").innerHTML = empty("🔒 User Management is for the master admin only."); return; }
+  if (!isAdmin()) { view = "dashboard"; render(); return; }
   $("#view").innerHTML = `<div class="card" style="overflow:auto"><table>
     <tr><th>User</th><th>Role</th><th>Plan</th><th>Expiry</th><th>Plan assign</th></tr>
     ${cache.profiles.map(p => `<tr><td><b>${esc(p.full_name || "")}</b><br>
