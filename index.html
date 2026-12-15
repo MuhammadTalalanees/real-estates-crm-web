@@ -33,6 +33,9 @@ margin-bottom:16px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
 .grid{display:grid;gap:16px}.g4{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
 .g2{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}.g3{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
 .stat{font-size:22px;font-weight:600;color:var(--ink);line-height:1.3}
+.statcard{cursor:pointer;transition:border-color .12s,box-shadow .12s,transform .12s}
+.statcard:hover{border-color:#bcd9f7;box-shadow:0 4px 14px rgba(36,144,239,.14);transform:translateY(-1px)}
+.statcard:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .mut{color:var(--mut);font-size:12px}
 .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;
 background:#e6f2fd;color:var(--blue2);line-height:1.5}
@@ -303,16 +306,17 @@ function vDashboard() {
   const hot = cache.leads.filter(l => (l.priority || "").toLowerCase() === "hot");
   $("#view").innerHTML = `
     <div class="grid g4">
-      ${[["Properties in your plan", cache.properties.length],
-         ["Locked properties", isPremium() ? 0 : cache.locked],
-         ["My leads", cache.leads.length + (hot.length ? ` (${hot.length} hot)` : "")],
-         ["Open deals", openDeals.length],
-         ["Overdue follow-ups", overdue.length],
-         ["Shortlisted", cache.shortlist.length],
-         ["Dealers", cache.dealers.length],
+      ${[["Properties in your plan", cache.properties.length, "inventory"],
+         ["Locked properties", isPremium() ? 0 : cache.locked, "inventory"],
+         ["My leads", cache.leads.length + (hot.length ? ` (${hot.length} hot)` : ""), "leads"],
+         ["Open deals", openDeals.length, "deals"],
+         ["Overdue follow-ups", overdue.length, "followups"],
+         ["Shortlisted", cache.shortlist.length, "matching"],
+         ["Dealers", cache.dealers.length, "dealers"],
          ["Commission due", fmtRs(cache.commissions.filter(c => c.status !== "paid")
-             .reduce((s, c) => s + Number(c.amount || 0), 0))]]
-        .map(([l, v]) => `<div class="card"><div class="stat">${esc(v)}</div><div class="mut">${l}</div></div>`).join("")}
+             .reduce((s, c) => s + Number(c.amount || 0), 0)), "commission"]]
+        .map(([l, v, target]) => `<div class="card statcard" role="button" tabindex="0"
+          data-goto="${target}" title="Open ${l}"><div class="stat">${esc(v)}</div><div class="mut">${l}</div></div>`).join("")}
     </div>
     <div class="grid g2">
       <div class="card"><h3>Recent properties</h3>${cache.properties.slice(0, 6).map(p =>
@@ -330,6 +334,11 @@ function vDashboard() {
         ${overdue.length ? `<p class="err"><b>${overdue.length} follow-ups are overdue</b> — see the Follow-up section.</p>` : ""}
       </div>
     </div>`;
+  document.querySelectorAll("[data-goto]").forEach(c => {
+    const go = () => { view = c.dataset.goto; renderShell(); };
+    c.onclick = go;
+    c.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
+  });
 }
 
 /* ================= inventory ================= */
@@ -393,6 +402,7 @@ function propCard(p) {
       p.facing ? p.facing + " facing" : "", p.corner ? "Corner" : ""].filter(Boolean).join(" · "))}</p>
     <div class="row spread"><span class="stat" style="font-size:20px">${fmtRs(p.price)}</span>
       <span>${p.contact ? "📞 " + esc(p.contact)
+        : isPremium() ? '<span class="mut">No contact provided</span>'
         : '<span class="lock">🔒 Contact available on Premium</span>'}</span></div>
     ${imgs.slice(0,1).map(m => `<div class="media"><img loading="lazy" src="${esc(mediaUrl(m))}" alt=""></div>`).join("")}
     ${!isPremium() && media.some(m => m.media_type === "video")
@@ -425,7 +435,7 @@ function propDetail(pid) {
       ["Location",p.location],["Sector / Phase",p.sector],["Block",p.block],
       ["Size",p.size ? p.size + " " + (p.size_unit || "") : ""],["Price",fmtRs(p.price)],
       ["Facing",p.facing],["Corner",p.corner ? "Yes" : ""],
-      ["Contact",p.contact || "🔒 Hidden on the Light plan"],
+      ["Contact",p.contact || (isPremium() ? "Not provided" : "🔒 Hidden on the Light plan")],
       ["Owner",p.owner_name || ""],
       ["Source group",p.source_group || ""],["Added",fmtDate(p.created_at)]]
       .filter(([,v]) => v).map(([k,v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join("")}</table>
