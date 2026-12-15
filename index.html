@@ -514,7 +514,7 @@ async function saveInboxProperty() {
         .find(r => isSameProperty(candidate, r)) || null;
     }
     if (!dupRow) {
-      const dup = await sb.from("properties").select("id,title,price,contact,sector,block")
+      const dup = await sb.from("properties").select("id,title,price,contact,sector,block,deal_type")
         .eq("fingerprint", fp).maybeSingle();
       dupRow = dup.data || null;
     }
@@ -522,6 +522,9 @@ async function saveInboxProperty() {
       const price = candidate.price;
       const patch = {};
       if (!dupRow.contact && candidate.contact) patch.contact = candidate.contact;
+      // Correct a wrongly-stored Rent when the repost is clearly a sale.
+      if (candidate.dealType === "Sale" && (dupRow.deal_type || dupRow.dealType) === "Rent")
+        patch.deal_type = "Sale";
       if (!dupRow.sector && candidate.sector) patch.sector = candidate.sector;
       if (!dupRow.block && candidate.block) patch.block = candidate.block;
       if (!dupRow.price && price) patch.price = price;

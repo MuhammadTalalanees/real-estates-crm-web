@@ -36,8 +36,18 @@ export function parseMessage(text) {
   }
   if (bestCat) out.category = bestCat.c;
 
-  if (/\b(for rent|rent|kiraya|kiraye|kiraaye)\b/.test(t)) out.dealType = "Rent";
-  else if (/\b(for sale|sale|urgent sale|bechna|for purchase)\b/.test(t)) out.dealType = "Sale";
+  // Deal type: a sale message must never become Rent just because the word
+  // "rent" appears somewhere. Rent only on a clear rent signal
+  // (for rent / kiraya / rent amount / per month); a clear sale signal
+  // (for sale, or demand/price in crore) always wins.
+  const saleSignal = /\b(for sale|urgent sale|bechna|for purchase)\b/.test(t) ||
+    /\b(demand|price|asking)\b[^\n]{0,24}\b(crore|karor)\b/.test(t);
+  const rentSignal = /\b(for rent|kiraya|kiraye|kiraaye|per month|monthly|rent par)\b/.test(t) ||
+    /\brent\s*[:\-]?\s*(rs\.?|pkr|\d)/.test(t) ||
+    /\d[\d,]*\s*(rs\.?|pkr)?\s*rent\b/.test(t);
+  if (saleSignal) out.dealType = "Sale";
+  else if (rentSignal) out.dealType = "Rent";
+  else if (/\bsale\b/.test(t)) out.dealType = "Sale";
 
   for (const a of AREAS) if (t.includes(a.toLowerCase())) { out.location = a; break; }
 
@@ -118,14 +128,21 @@ export function hasIdentity(p) {
 // a, b: {location, sector, block, size, sizeUnit, category, dealType, price, contact}
 export function isSameProperty(a, b) {
   if (!hasIdentity(a) || !hasIdentity(b)) return false;
-  if (normLocation(a.location) !== normLocation(b.location)) return false;
   if (Number(a.size) !== Number(b.size)) return false;
   if (!compat(normText(a.sizeUnit), normText(b.sizeUnit))) return false;
   if (normText(a.category) !== normText(b.category)) return false;
+  const ca = normContact(a.contact), cb = normContact(b.contact);
+  // STRONG rule: same contact + same size + same category = same property,
+  // even if precinct/block or deal-type wording differs between reposts
+  // (live miss: Precinct 27/Sale vs Precinct 10 Block H/Rent, same
+  // contact/size/price, duplicated). Location must still agree when both
+  // mention it, so a dealer with plots in two areas is not merged.
+  if (ca && cb && ca === cb)
+    return compat(normLocation(a.location), normLocation(b.location));
+  if (normLocation(a.location) !== normLocation(b.location)) return false;
   if (!compat(normText(a.dealType), normText(b.dealType))) return false;
   if (!compat(normText(a.sector), normText(b.sector))) return false;
   if (!compat(normText(a.block), normText(b.block))) return false;
-  const ca = normContact(a.contact), cb = normContact(b.contact);
   if (ca && cb) return ca === cb;
   const pa = a.price ? Number(a.price) : null, pb = b.price ? Number(b.price) : null;
   if (pa && pb && pa === pb) return true;
@@ -138,9 +155,16 @@ export function isSameProperty(a, b) {
 }
 
 export function propertyKey(p) {
+  // With a contact, identity is contact+size+category (sector/block/deal
+  // wording must not change the fingerprint). Without one, keep the
+  // location/sector/block/price key.
+  const contact = normContact(p.contact);
+  if (contact)
+    return [normLocation(p.location), Number(p.size) || "",
+      normText(p.sizeUnit), normText(p.category), contact].join("|");
   return [normLocation(p.location), normText(p.sector), normText(p.block),
     Number(p.size) || "", normText(p.sizeUnit), normText(p.category),
-    normContact(p.contact) || (p.price ? Number(p.price) : "")]
+    p.price ? Number(p.price) : ""]
     .join("|");
 }
 

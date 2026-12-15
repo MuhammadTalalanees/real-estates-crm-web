@@ -134,5 +134,38 @@ for (const [msg, want] of [
   check("dup: property fingerprint wording-independent", fpA === fpB, { fpA, fpB });
 }
 
+// 10) LIVE duplicate miss (15 Dec 16:37): same contact/size/price/category,
+// different precinct/block and wrong Rent wording must NOT duplicate.
+{
+  const old = parseMessage("250 sq yard residential plot for sale, Bahria Town Karachi Precinct 27, demand 1.5 crore, contact 0300-1234567").parsed;
+  const repost = parseMessage("250 sq yard residential plot, Bahria Town Karachi Precinct 10 Block H, demand 1.5 crore, contact 0300-1234567").parsed;
+  check("live-dup: old is Sale", old.dealType === "Sale", old);
+  check("live-dup: repost sector/block differ", repost.sector === "Precinct 10" && repost.block === "Block H", repost);
+  check("live-dup: same contact+size+category = SAME despite precinct/block",
+    isSameProperty(old, repost), { old, repost });
+  // Even if a stored row / form says Rent, identity still matches.
+  const rentRow = { ...repost, dealType: "Rent" };
+  check("live-dup: Sale vs Rent wording = SAME", isSameProperty(old, rentRow), { old, rentRow });
+  const fpOld = await fingerprint("old wording", "G1", "Ali", old);
+  const fpNew = await fingerprint("new wording", "G2", "Ahmed", repost);
+  check("live-dup: fingerprint same despite precinct/block", fpOld === fpNew, { fpOld, fpNew });
+  // Different contact still different property.
+  const other = parseMessage("250 sq yard residential plot, Bahria Town Karachi Precinct 10, demand 1.5 crore, contact 0333-9998887").parsed;
+  check("live-dup: diff contact = DIFFERENT", !isSameProperty(old, other), { old, other });
+}
+// 11) Deal type: sale/demand-crore never Rent; rent only on clear signal
+{
+  const a = parseMessage("250 sq yard plot for sale Bahria Town Karachi, demand 1.5 crore, rent wala area hai, contact 0300-1234567").parsed;
+  check("deal: for sale + demand crore + rent word = Sale", a.dealType === "Sale", a);
+  const b = parseMessage("Plot available Bahria Town Karachi 250 sq yard, demand 1.5 crore, nearby rent 60,000 chal raha hai").parsed;
+  check("deal: demand crore wins over rent mention = Sale", b.dealType === "Sale", b);
+  const c = parseMessage("3 bed flat Gulshan-e-Iqbal, rent 60,000 per month, contact 0321-9876543").parsed;
+  check("deal: clear rent = Rent", c.dealType === "Rent", c);
+  const d = parseMessage("House North Nazimabad kiraye par, kiraya 85 hazar").parsed;
+  check("deal: kiraya = Rent", d.dealType === "Rent", d);
+  const e = parseMessage("250 sq yard plot Bahria Town Karachi, demand 1.5 crore").parsed;
+  check("deal: demand crore alone = Sale", e.dealType === "Sale", e);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
