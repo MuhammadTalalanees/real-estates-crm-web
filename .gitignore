@@ -1,0 +1,17 @@
+# Secrets — kabhi commit nahi
+.env
+.env.*
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Misc
+node_modules/
+.DS_Store
+
+# NOTE: config.js jaan-boojh kar ignore NAHI hai — GitHub Pages ko chahiye,
+# aur us mein sirf Supabase ki publishable anon key hoti hai (public hoti hai,
+# asal protection RLS policies deti hain).
+# service_role key / database password kabhi kisi file mein mat likho.

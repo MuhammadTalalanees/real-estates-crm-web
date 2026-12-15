@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Real Estate CRM</title>
+<style>
+:root{--blue:#1565c0;--blue2:#0d47a1;--bg:#f4f7fb;--card:#fff;--ink:#1a2733;--mut:#64748b;
+--line:#dbe4ef;--ok:#15803d;--warn:#b45309;--bad:#b91c1c;--gold:#b8860b}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+a{color:var(--blue)}button{cursor:pointer;font:inherit}
+.btn{background:var(--blue);color:#fff;border:0;border-radius:8px;padding:8px 14px;font-weight:600}
+.btn:hover{background:var(--blue2)}.btn.ghost{background:#fff;color:var(--blue);border:1px solid var(--blue)}
+.btn.danger{background:#fff;color:var(--bad);border:1px solid var(--bad)}.btn.sm{padding:4px 10px;font-size:13px}
+input,select,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+label{font-size:13px;color:var(--mut);display:block;margin:8px 0 3px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.grid{display:grid;gap:14px}.g4{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.g2{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}.g3{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+.stat{font-size:30px;font-weight:800;color:var(--blue2)}.mut{color:var(--mut);font-size:13px}
+.badge{display:inline-block;padding:2px 9px;border-radius:20px;font-size:12px;font-weight:700;background:#e3eefb;color:var(--blue2)}
+.badge.premium{background:#fdf3d7;color:var(--gold)}.badge.hot{background:#fde2e2;color:var(--bad)}
+.badge.warm{background:#fdeeda;color:var(--warn)}.badge.cold{background:#e2e8f0;color:#475569}
+.badge.ok{background:#dcfce7;color:var(--ok)}.badge.bad{background:#fde2e2;color:var(--bad)}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+tr.overdue td{background:#fef2f2}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.spread{justify-content:space-between}.mt{margin-top:12px}.err{color:var(--bad);font-size:14px}
+.okmsg{color:var(--ok);font-size:14px}.banner{background:linear-gradient(90deg,#0d47a1,#1976d2);color:#fff;
+border-radius:12px;padding:16px;margin-bottom:14px}.lock{color:var(--mut);font-style:italic}
+#layout{display:flex;min-height:100vh}
+#side{width:240px;background:#0d2b52;color:#dbeafe;padding:16px 12px;flex-shrink:0}
+#side h1{font-size:19px;color:#fff;margin:4px 8px 2px}#side .sub{font-size:12px;color:#93b8e8;margin:0 8px 14px}
+#side nav button{display:block;width:100%;text-align:left;background:none;border:0;color:#dbeafe;
+padding:9px 10px;border-radius:8px;font-size:14px}#side nav button:hover{background:#16407a}
+#side nav button.on{background:var(--blue);color:#fff;font-weight:700}
+#main{flex:1;padding:20px;max-width:1180px;margin:0 auto;width:100%}
+#topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+#topbar h2{margin:0;font-size:22px}
+#burger{display:none;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 12px;font-size:18px}
+.authwrap{max-width:420px;margin:8vh auto;padding:0 16px}
+.modal{position:fixed;inset:0;background:rgba(10,25,47,.55);display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto;z-index:50}
+.modal .box{background:#fff;border-radius:14px;padding:20px;width:100%;max-width:640px}
+.media img,.media video{max-width:100%;border-radius:10px;margin:6px 0}
+.score{font-weight:800}.score.ex{color:var(--ok)}.score.gd{color:var(--blue)}.score.fr{color:var(--warn)}.score.wk{color:var(--mut)}
+@media(max-width:820px){#side{position:fixed;z-index:40;height:100vh;transform:translateX(-100%);transition:.2s}
+#side.open{transform:none;box-shadow:0 0 40px rgba(0,0,0,.4)}#burger{display:block}#main{padding:14px}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script type="module">
+import { parseMessage, fingerprint } from "./parser.js";
+
+/* ================= state & helpers ================= */
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtRs = n => n == null || n === "" ? "—" : "Rs " + Number(n).toLocaleString("en-PK");
+const fmtDate = d => d ? new Date(d).toLocaleDateString("en-GB") : "—";
+const today = () => new Date().toISOString().slice(0, 10);
+
+const CATEGORIES = ["Residential Plots","Commercial Plots","Houses","Apartments / Flats",
+  "Commercial Shops","Offices","Industrial Properties"];
+const STATUSES = ["Available","Under Negotiation","Sold","Rented","Inactive"];
+const STAGES = ["New Lead","Contacted","Site Visit","Negotiation","Token-Booking","Closed Won","Closed Lost"];
+const MODULES = [
+  ["dashboard","Dashboard"],["inventory","Property Inventory"],["inbox","WhatsApp Deal Inbox"],
+  ["leads","Customer / Lead"],["followups","Follow-up & Reminders"],["matching","Property Matching"],
+  ["deals","Deal / Transaction"],["dealers","Dealer & Agent"],["commission","Commission & Financial"],
+  ["reports","Reports & Analytics"],["users","User Management"],["settings","System Settings"]];
+
+let sb = null, user = null, profile = null, view = "dashboard";
+let cache = { properties: [], media: [], leads: [], followups: [], deals: [],
+  dealers: [], commissions: [], shortlist: [], config: null, locked: 0, profiles: [] };
+
+const isAdmin = () => profile && profile.role === "master_admin";
+const isPremium = () => isAdmin() || (profile && profile.plan === "premium" &&
+  (!profile.plan_expiry || new Date(profile.plan_expiry) > new Date()));
+const planLabel = () => isAdmin() ? "Master Admin" : isPremium() ? "Premium" : "Light";
+
+function toast(msg, ok = true) {
+  const t = document.createElement("div");
+  t.textContent = msg;
+  t.style.cssText = `position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:99;
+    background:${ok ? "#15803d" : "#b91c1c"};color:#fff;padding:10px 18px;border-radius:10px;max-width:92vw`;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 4200);
+}
+const fail = e => { console.error(e); toast(e.message || String(e), false); };
+
+/* ================= boot ================= */
+async function boot() {
+  if (!window.SUPABASE_URL || !window.SUPABASE_ANON_KEY) {
+    $("#app").innerHTML = `<div class="authwrap"><div class="card">
+      <h2>Setup required</h2>
+      <p>App abhi Supabase se connected nahi hai.</p>
+      <p class="mut">File <b>config.js</b> kholo aur us mein Supabase <b>Project URL</b> aur
+      <b>publishable anon key</b> dalo (Supabase Dashboard &rarr; Project Settings &rarr; API).
+      Sirf anon key — <b>service_role key kabhi nahi</b>. Phir page refresh karo.</p>
+      <p class="mut">Misal ke liye <b>config.example.js</b> dekho.</p></div></div>`;
+    return;
+  }
+  sb = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+  const { data } = await sb.auth.getSession();
+  user = data.session?.user || null;
+  sb.auth.onAuthStateChange((_e, session) => {
+    const was = !!user; user = session?.user || null;
+    if (!!user !== was) start();
+  });
+  start();
+}
+
+async function start() {
+  if (!user) return renderAuth();
+  const { data, error } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
+  if (error) return fail(error);
+  profile = data;
+  if (!profile) {
+    // Signup trigger profile na banaye to khud banane ki koshish (RLS allow kare to)
+    const ins = await sb.from("profiles")
+      .insert({ id: user.id, email: user.email, role: "subscriber", plan: "light" })
+      .select().single();
+    if (ins.error) {
+      $("#app").innerHTML = `<div class="authwrap"><div class="card"><h2>Account pending</h2>
+        <p class="mut">Login ho gaya lekin profile nahi mili. Master admin se rabta karo
+        taake wo aapka account activate / plan assign kare.</p>
+        <button class="btn" onclick="location.reload()">Refresh</button>
+        <button class="btn ghost" id="lo">Logout</button></div></div>`;
+      $("#lo").onclick = () => sb.auth.signOut();
+      return;
+    }
+    profile = ins.data;
+  }
+  await loadAll();
+  renderShell();
+}
+
+async function loadAll() {
+  const q = async (table, order = "created_at") => {
+    const { data, error } = await sb.from(table).select("*").order(order, { ascending: false });
+    if (error) { console.warn(table, error.message); return []; }
+    return data || [];
+  };
+  [cache.properties, cache.media, cache.leads, cache.followups, cache.deals,
+   cache.dealers, cache.commissions, cache.shortlist] = await Promise.all([
+    q("properties_for_me"), q("property_media"), q("leads"), q("followups", "due_at"),
+    q("deals"), q("dealers"), q("commissions"), q("shortlist")]);
+  await resolveMediaUrls();
+  const cfg = await sb.from("matching_config").select("*").eq("user_id", user.id).maybeSingle();
+  cache.config = cfg.data || { location_weight: 40, size_weight: 25, budget_weight: 25, features_weight: 10, min_score: 60, max_price_variance: 20 };
+  if (!isPremium()) {
+    const r = await sb.rpc("locked_property_count");
+    cache.locked = typeof r.data === "number" ? r.data : 0;
+  } else cache.locked = 0;
+  if (isAdmin()) cache.profiles = await q("profiles");
+}
+const refresh = async () => { await loadAll(); render(); };
+
+/* ================= auth ================= */
+function renderAuth(mode = "login") {
+  $("#app").innerHTML = `<div class="authwrap"><div class="card">
+    <h2 style="margin-top:0">Real Estate CRM</h2>
+    <p class="mut">Shared master inventory — login karke properties, leads aur deals manage karo.</p>
+    <label>Full name (signup par)</label><input id="a-name" autocomplete="name">
+    <label>Email</label><input id="a-email" type="email" autocomplete="email">
+    <label>Password</label><input id="a-pass" type="password" autocomplete="current-password">
+    <p class="err" id="a-err"></p>
+    <div class="row mt">
+      <button class="btn" id="a-go">${mode === "login" ? "Login" : "Sign up"}</button>
+      <button class="btn ghost" id="a-swap">${mode === "login" ? "Naya account banao" : "Login par jao"}</button>
+    </div>
+    <p class="mut mt">Light plan: roz 20 properties, contact hidden, videos nahi.
+    Premium: sab kuch unlocked.</p></div></div>`;
+  $("#a-swap").onclick = () => renderAuth(mode === "login" ? "signup" : "login");
+  $("#a-go").onclick = async () => {
+    const email = $("#a-email").value.trim(), password = $("#a-pass").value;
+    const name = $("#a-name").value.trim();
+    $("#a-err").textContent = "";
+    const res = mode === "login"
+      ? await sb.auth.signInWithPassword({ email, password })
+      : await sb.auth.signUp({ email, password, options: { data: { full_name: name } } });
+    if (res.error) { $("#a-err").textContent = res.error.message; return; }
+    if (mode === "signup" && !res.data.session)
+      $("#a-err").innerHTML = `<span class="okmsg">Account ban gaya — email confirm karke login karo.</span>`;
+  };
+}
+
+/* ================= shell ================= */
+function renderShell() {
+  $("#app").innerHTML = `<div id="layout">
+    <aside id="side"><h1>Real Estate CRM</h1><p class="sub">Master Inventory</p>
+      <nav>${MODULES.map(([k, label]) =>
+        `<button data-v="${k}" class="${view === k ? "on" : ""}">${label}${
+          k === "inbox" && !isAdmin() ? " 🔒" : ""}${k === "users" && !isAdmin() ? " 🔒" : ""}</button>`).join("")}
+      </nav>
+      <div style="margin:16px 8px" class="mut">
+        <div style="color:#fff">${esc(profile.full_name || profile.email || user.email)}</div>
+        <span class="badge ${isPremium() ? "premium" : ""}">${planLabel()} Plan</span>
+        ${profile.plan_expiry && !isAdmin() ? `<div style="color:#93b8e8;margin-top:4px">Expiry: ${fmtDate(profile.plan_expiry)}</div>` : ""}
+      </div>
+      <button class="btn ghost" id="logout" style="margin:0 8px">Logout</button>
+    </aside>
+    <main id="main">
+      <div id="topbar"><div class="row"><button id="burger">☰</button>
+        <h2 id="vtitle"></h2></div>
+        <span class="badge ${isPremium() ? "premium" : ""}">${planLabel()}</span></div>
+      <div id="banner"></div><div id="view"></div>
+    </main></div>`;
+  document.querySelectorAll("#side nav button").forEach(b =>
+    b.onclick = () => { view = b.dataset.v; $("#side").classList.remove("open"); renderShell(); });
+  $("#burger").onclick = () => $("#side").classList.toggle("open");
+  $("#logout").onclick = () => sb.auth.signOut();
+  render();
+}
+
+function render() {
+  $("#vtitle").textContent = MODULES.find(m => m[0] === view)[1];
+  $("#banner").innerHTML = !isPremium() ? `<div class="banner">
+    <b>Light Plan</b> — aapko roz ki 20 properties milti hain, contact hidden hai aur videos nahi.
+    ${cache.locked ? `<b>${cache.locked} properties locked hain.</b>` : ""}
+    Premium upgrade ke liye master admin se rabta karo — sab properties, contact aur videos unlocked.</div>` : "";
+  ({ dashboard: vDashboard, inventory: vInventory, inbox: vInbox, leads: vLeads,
+     followups: vFollowups, matching: vMatching, deals: vDeals, dealers: vDealers,
+     commission: vCommission, reports: vReports, users: vUsers, settings: vSettings
+  })[view]();
+}
+
+/* generic modal form: fields = [{k,label,type,options,value}] */
+function modal(title, fields, onSave, saveLabel = "Save") {
+  const wrap = document.createElement("div"); wrap.className = "modal";
+  wrap.innerHTML = `<div class="box"><div class="row spread"><h3 style="margin:0">${esc(title)}</h3>
+    <button class="btn ghost sm" data-x>✕</button></div>
+    ${fields.map(f => `<label>${esc(f.label)}</label>${
+      f.type === "select" ? `<select id="f-${f.k}">${(f.options || []).map(o => {
+        const [val, label] = Array.isArray(o) ? o : [o, o];
+        return `<option value="${esc(val)}" ${String(val) === String(f.value ?? "") ? "selected" : ""}>${esc(label)}</option>`;
+      }).join("")}</select>`
+      : f.type === "textarea" ? `<textarea id="f-${f.k}" rows="3">${esc(f.value ?? "")}</textarea>`
+      : `<input id="f-${f.k}" type="${f.type || "text"}" value="${esc(f.value ?? "")}">`}`).join("")}
+    <p class="err" id="m-err"></p>
+    <div class="row mt"><button class="btn" id="m-save">${saveLabel}</button>
+    <button class="btn ghost" data-x>Cancel</button></div></div>`;
+  document.body.appendChild(wrap);
+  wrap.querySelectorAll("[data-x]").forEach(b => b.onclick = () => wrap.remove());
+  $("#m-save").onclick = async () => {
+    const vals = {};
+    fields.forEach(f => { const v = wrap.querySelector("#f-" + f.k).value.trim();
+      vals[f.k] = v === "" ? null : (f.type === "number" ? Number(v) : v); });
+    try { await onSave(vals); wrap.remove(); await refresh(); toast("Save ho gaya"); }
+    catch (e) { $("#m-err").textContent = e.message || e; }
+  };
+}
+async function crudSave(table, id, vals) {
+  const r = id ? await sb.from(table).update(vals).eq("id", id)
+               : await sb.from(table).insert({ ...vals, owner_id: user.id });
+  if (r.error) throw r.error;
+}
+async function crudDelete(table, id) {
+  if (!confirm("Delete kar dun?")) return;
+  const r = await sb.from(table).delete().eq("id", id);
+  if (r.error) return fail(r.error);
+  toast("Delete ho gaya"); refresh();
+}
+const isDone = f => String(f.status || "").toLowerCase() === "done";
+const empty = msg => `<div class="card mut">${msg}</div>`;
+
+/* ================= dashboard ================= */
+function vDashboard() {
+  const overdue = cache.followups.filter(f => !isDone(f) && f.due_at && f.due_at.slice(0,10) < today());
+  const openDeals = cache.deals.filter(d => !["Closed Won","Closed Lost"].includes(d.stage));
+  const hot = cache.leads.filter(l => (l.priority || "").toLowerCase() === "hot");
+  $("#view").innerHTML = `
+    <div class="grid g4">
+      ${[["Properties (aapke plan mein)", cache.properties.length],
+         ["Locked properties", isPremium() ? 0 : cache.locked],
+         ["Mere leads", cache.leads.length + (hot.length ? ` (${hot.length} hot)` : "")],
+         ["Open deals", openDeals.length],
+         ["Overdue follow-ups", overdue.length],
+         ["Shortlisted", cache.shortlist.length],
+         ["Dealers", cache.dealers.length],
+         ["Commission due", fmtRs(cache.commissions.filter(c => c.status !== "paid")
+             .reduce((s, c) => s + Number(c.amount || 0), 0))]]
+        .map(([l, v]) => `<div class="card"><div class="stat">${esc(v)}</div><div class="mut">${l}</div></div>`).join("")}
+    </div>
+    <div class="grid g2">
+      <div class="card"><h3>Recent properties</h3>${cache.properties.slice(0, 6).map(p =>
+        `<div class="row spread" style="padding:6px 0;border-bottom:1px solid var(--line)">
+          <span>${esc(p.title || p.location || "Property")}<br>
+          <span class="mut">${esc([p.category, p.deal_type, p.status].filter(Boolean).join(" · "))}</span></span>
+          <b>${fmtRs(p.price)}</b></div>`).join("") || '<p class="mut">Abhi koi property nahi.</p>'}</div>
+      <div class="card"><h3>Pipeline</h3>${STAGES.map(s =>
+        `<div class="row spread" style="padding:5px 0;border-bottom:1px solid var(--line)">
+          <span>${s}</span><span class="badge">${cache.deals.filter(d => d.stage === s).length}</span></div>`).join("")}
+        <h3 class="mt">Matching overview</h3>
+        <p class="mut">${cache.leads.length} leads × ${cache.properties.length} properties —
+        best matches dekhne ke liye Property Matching kholo.
+        Shortlist mein ${cache.shortlist.length} properties hain.</p>
+        ${overdue.length ? `<p class="err"><b>${overdue.length} follow-up overdue hain</b> — Follow-up section dekho.</p>` : ""}
+      </div>
+    </div>`;
+}
+
+/* ================= inventory ================= */
+let invFilter = { q: "", category: "", deal_type: "", status: "", maxPrice: "", size: "" };
+function mediaOf(pid) { return cache.media.filter(m => m.property_id === pid); }
+// Bucket PRIVATE hai: public URL nahi banta. property_media.url (external
+// host) ho to wahi, warna storage_path ka signed URL (loadAll mein resolve
+// hota hai, 1 ghanta valid). Light user ko video rows RLS se milti hi nahi,
+// aur signed URL bhi storage policy se check hota hai.
+function mediaUrl(m) { return m.url || m._signed_url || ""; }
+async function resolveMediaUrls() {
+  const paths = cache.media.filter(m => !m.url && m.storage_path).map(m => m.storage_path);
+  if (!paths.length) return;
+  const { data, error } = await sb.storage.from("property-media")
+    .createSignedUrls(paths, 3600);
+  if (error) { console.warn("signed urls", error.message); return; }
+  const byPath = Object.fromEntries((data || []).filter(x => x.signedUrl)
+    .map(x => [x.path, x.signedUrl]));
+  cache.media.forEach(m => { m._signed_url = byPath[m.storage_path] || ""; });
+}
+function isShortlisted(pid) { return cache.shortlist.some(s => s.property_id === pid); }
+
+function vInventory() {
+  const f = invFilter;
+  const list = cache.properties.filter(p =>
+    (!f.q || JSON.stringify([p.title, p.location, p.sector, p.block]).toLowerCase().includes(f.q.toLowerCase())) &&
+    (!f.category || p.category === f.category) && (!f.deal_type || p.deal_type === f.deal_type) &&
+    (!f.status || p.status === f.status) &&
+    (!f.maxPrice || (p.price != null && p.price <= Number(f.maxPrice))) &&
+    (!f.size || String(p.size || "").includes(f.size)));
+  const sel = (id, opts, val) => `<select id="${id}"><option value="">Sab</option>${opts.map(o =>
+    `<option ${o === val ? "selected" : ""}>${o}</option>`).join("")}</select>`;
+  $("#view").innerHTML = `
+    <div class="card"><div class="grid g3">
+      <div><label>Search (location / sector / block)</label><input id="i-q" value="${esc(f.q)}"></div>
+      <div><label>Category</label>${sel("i-cat", CATEGORIES, f.category)}</div>
+      <div><label>Deal type</label>${sel("i-deal", ["Sale","Rent"], f.deal_type)}</div>
+      <div><label>Status</label>${sel("i-status", STATUSES, f.status)}</div>
+      <div><label>Max price (Rs)</label><input id="i-price" type="number" value="${esc(f.maxPrice)}"></div>
+      <div><label>Size</label><input id="i-size" value="${esc(f.size)}" placeholder="240 / 10 / 1"></div>
+    </div><div class="row mt"><button class="btn" id="i-go">Filter</button>
+      <button class="btn ghost" id="i-csv">CSV export (${list.length})</button>
+      <span class="mut">${list.length} properties ${isPremium() ? "" : "— Light plan: roz 20, contact hidden"}</span></div></div>
+    ${list.length ? `<div class="grid g2">${list.map(p => propCard(p)).join("")}</div>`
+                   : empty("Is filter par koi property nahi mili.")}`;
+  $("#i-go").onclick = () => { invFilter = { q: $("#i-q").value, category: $("#i-cat").value,
+    deal_type: $("#i-deal").value, status: $("#i-status").value,
+    maxPrice: $("#i-price").value, size: $("#i-size").value }; vInventory(); };
+  $("#i-csv").onclick = () => exportCsv(list);
+  bindPropCards();
+}
+function propCard(p) {
+  const media = mediaOf(p.id);
+  const imgs = media.filter(m => m.media_type !== "video" && mediaUrl(m));
+  const vids = isPremium() ? media.filter(m => m.media_type === "video") : [];
+  return `<div class="card">
+    <div class="row spread"><b>${esc(p.title || "Property")}</b>
+      <span class="badge">${esc(p.status || "")}</span></div>
+    <p class="mut" style="margin:6px 0">${esc([p.category, p.deal_type,
+      p.size ? p.size + " " + (p.size_unit || "") : "", p.location, p.sector, p.block,
+      p.facing ? p.facing + " facing" : "", p.corner ? "Corner" : ""].filter(Boolean).join(" · "))}</p>
+    <div class="row spread"><span class="stat" style="font-size:20px">${fmtRs(p.price)}</span>
+      <span>${p.contact ? "📞 " + esc(p.contact)
+        : '<span class="lock">🔒 Contact Premium par</span>'}</span></div>
+    ${imgs.slice(0,1).map(m => `<div class="media"><img loading="lazy" src="${esc(mediaUrl(m))}" alt=""></div>`).join("")}
+    ${!isPremium() && media.some(m => m.media_type === "video")
+      ? '<p class="lock">🔒 Video Premium plan par</p>' : ""}
+    <div class="row mt">
+      <button class="btn ghost sm" data-detail="${p.id}">Detail</button>
+      <button class="btn ${isShortlisted(p.id) ? "" : "ghost"} sm" data-short="${p.id}">
+        ${isShortlisted(p.id) ? "★ Shortlisted" : "☆ Shortlist"}</button>
+      <span class="mut">${fmtDate(p.created_at)}${vids.length ? " · 🎬 video" : ""}</span>
+    </div></div>`;
+}
+function bindPropCards() {
+  document.querySelectorAll("[data-short]").forEach(b => b.onclick = () => toggleShortlist(b.dataset.short));
+  document.querySelectorAll("[data-detail]").forEach(b => b.onclick = () => propDetail(b.dataset.detail));
+}
+async function toggleShortlist(pid) {
+  const ex = cache.shortlist.find(s => s.property_id === pid);
+  const r = ex ? await sb.from("shortlist").delete().eq("id", ex.id)
+               : await sb.from("shortlist").insert({ user_id: user.id, property_id: pid });
+  if (r.error) return fail(r.error);
+  toast(ex ? "Shortlist se hataya" : "Shortlist mein add ho gaya"); refresh();
+}
+function propDetail(pid) {
+  const p = cache.properties.find(x => x.id === pid); if (!p) return;
+  const media = mediaOf(pid).filter(m => (isPremium() || m.media_type !== "video") && mediaUrl(m));
+  const wrap = document.createElement("div"); wrap.className = "modal";
+  wrap.innerHTML = `<div class="box"><div class="row spread"><h3 style="margin:0">${esc(p.title || "Property")}</h3>
+    <button class="btn ghost sm" data-x>✕</button></div>
+    <table>${[["Category",p.category],["Deal type",p.deal_type],["Status",p.status],
+      ["Location",p.location],["Sector / Phase",p.sector],["Block",p.block],
+      ["Size",p.size ? p.size + " " + (p.size_unit || "") : ""],["Price",fmtRs(p.price)],
+      ["Facing",p.facing],["Corner",p.corner ? "Yes" : ""],
+      ["Contact",p.contact || "🔒 Premium plan par hidden hai"],
+      ["Owner",p.owner_name || ""],
+      ["Source group",p.source_group || ""],["Added",fmtDate(p.created_at)]]
+      .filter(([,v]) => v).map(([k,v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join("")}</table>
+    ${p.notes ? `<p>${esc(p.notes)}</p>` : ""}
+    ${p.maps_url ? `<p><a href="${esc(p.maps_url)}" target="_blank" rel="noopener">Maps par dekho</a></p>` : ""}
+    ${p.original_message ? `<label>Original WhatsApp message</label>
+      <p class="mut" style="white-space:pre-wrap">${esc(p.original_message)}</p>` : ""}
+    <div class="media">${media.map(m => m.media_type === "video"
+      ? `<video controls src="${esc(mediaUrl(m))}"></video>`
+      : `<img loading="lazy" src="${esc(mediaUrl(m))}" alt="">`).join("")}</div>
+    ${!isPremium() ? '<p class="lock">🔒 Videos aur contact Premium plan par milte hain.</p>' : ""}
+    <div class="row mt"><button class="btn" id="d-short">${isShortlisted(pid) ? "★ Shortlisted" : "☆ Shortlist karo"}</button></div>
+    </div>`;
+  document.body.appendChild(wrap);
+  wrap.querySelector("[data-x]").onclick = () => wrap.remove();
+  wrap.querySelector("#d-short").onclick = () => { wrap.remove(); toggleShortlist(pid); };
+}
+function exportCsv(list) {
+  const cols = ["title","category","deal_type","location","sector","block","size","size_unit",
+    "price","status","facing","corner","contact","created_at"];
+  const csv = [cols.join(",")].concat(list.map(p => cols.map(c =>
+    `"${String(p[c] ?? "").replace(/"/g, '""')}"`).join(","))).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = "properties.csv"; a.click(); URL.revokeObjectURL(a.href);
+}
+
+/* ================= WhatsApp inbox (master admin) ================= */
+let inboxParsed = null;
+function vInbox() {
+  if (!isAdmin()) {
+    $("#view").innerHTML = empty("🔒 WhatsApp Deal Inbox sirf master admin ke liye hai — " +
+      "properties master inventory mein admin add karta hai, aapko Property Inventory mein milti hain.");
+    return;
+  }
+  $("#view").innerHTML = `<div class="card">
+    <label>WhatsApp message paste karo</label>
+    <textarea id="w-msg" rows="5" placeholder="Maslan: 240 sq yards plot Bahria Town Karachi Precinct 12, demand 1.25 crore, contact 0300-1234567"></textarea>
+    <div class="grid g2">
+      <div><label>Source group</label><input id="w-group" placeholder="Group ka naam"></div>
+      <div><label>Sender (optional — sirf duplicate check ke liye, save nahi hota)</label><input id="w-sender" placeholder="Bhejne wale ka naam/number"></div>
+    </div>
+    <div class="row mt"><button class="btn" id="w-extract">Extract (parser)</button>
+    <span class="mut">Jo mention na ho field EMPTY rahega — kuch invent nahi hota.</span></div>
+    <div id="w-form"></div></div>`;
+  $("#w-extract").onclick = () => {
+    const { parsed, confidence } = parseMessage($("#w-msg").value);
+    inboxParsed = parsed;
+    const F = (k, label, type = "text") =>
+      `<div><label>${label}</label><input id="w-${k}" type="${type}" value="${esc(parsed[k] ?? "")}"></div>`;
+    $("#w-form").innerHTML = `
+      <p class="mt">Parser confidence: <b>${Math.round(confidence * 100)}%</b>
+      <span class="mut">— fields check/edit karke save karo.</span></p>
+      <div class="grid g3">
+        ${F("title","Title")}${F("category","Category")}${F("dealType","Deal type (Sale/Rent)")}
+        ${F("location","Location")}${F("sector","Sector / Phase / Precinct")}${F("block","Block")}
+        ${F("size","Size")}${F("sizeUnit","Size unit")}${F("price","Price (Rs)","number")}
+        ${F("contact","Contact")}${F("facing","Facing")}${F("corner","Corner")}
+        <div><label>Status</label><select id="w-status">${STATUSES.map(s => `<option>${s}</option>`).join("")}</select></div>
+        <div><label>Owner name (optional)</label><input id="w-owner_name"></div>
+        <div><label>Maps URL (optional)</label><input id="w-maps_url"></div>
+        <div><label>Notes (Light ko bhi dikhta hai — contact number na likho)</label><input id="w-notes"></div>
+      </div>
+      <label>Images / videos</label>
+      <input id="w-files" type="file" accept="image/*,video/*" multiple>
+      <p class="err" id="w-err"></p>
+      <div class="row mt"><button class="btn" id="w-save">Save property</button></div>`;
+    $("#w-save").onclick = saveInboxProperty;
+  };
+}
+async function saveInboxProperty() {
+  const g = k => $("#w-" + k).value.trim() || null;
+  const msg = $("#w-msg").value, group = $("#w-group").value.trim(), sender = $("#w-sender").value.trim();
+  $("#w-err").textContent = "Save ho raha hai…";
+  try {
+    const fp = await fingerprint(msg, group, sender);
+    const dup = await sb.from("properties").select("id,title,price").eq("fingerprint", fp).maybeSingle();
+    if (dup.data) {
+      const price = g("price") ? Number(g("price")) : null;
+      if (price && price !== dup.data.price &&
+          confirm(`Ye property pehle se hai: "${dup.data.title || ""}" (${fmtRs(dup.data.price)}).\n` +
+                  `Price ${fmtRs(price)} par update kar dun?`)) {
+        const u = await sb.from("properties").update({ price }).eq("id", dup.data.id);
+        if (u.error) throw u.error;
+        toast("Duplicate tha — price update ho gaya"); return refresh();
+      }
+      $("#w-err").textContent = "Duplicate property pehle se inventory mein hai — save nahi kiya.";
+      return;
+    }
+    const row = { title: g("title"), category: g("category"), deal_type: g("dealType"),
+      location: g("location"), sector: g("sector"), block: g("block"),
+      size: g("size") ? Number(g("size")) : null, size_unit: g("sizeUnit"),
+      price: g("price") ? Number(g("price")) : null, contact: g("contact"),
+      owner_name: g("owner_name"), facing: g("facing"),
+      corner: g("corner") ? true : null, status: $("#w-status").value,
+      source_group: group || null, original_message: msg,
+      fingerprint: fp, maps_url: g("maps_url"), notes: g("notes"),
+      created_by: user.id };
+    const ins = await sb.from("properties").insert(row).select().single();
+    if (ins.error) throw ins.error;
+    // media upload -> Storage bucket 'property-media' + property_media rows
+    for (const file of $("#w-files").files) {
+      const kind = file.type.startsWith("video") ? "videos" : "images";
+      const path = `properties/${ins.data.id}/${kind}/${Date.now()}-${file.name.replace(/[^\w.\-]/g, "_")}`;
+      const up = await sb.storage.from("property-media").upload(path, file);
+      if (up.error) throw up.error;
+      const pm = await sb.from("property_media").insert({ property_id: ins.data.id,
+        media_type: file.type.startsWith("video") ? "video" : "image",
+        storage_path: path, url: null });
+      if (pm.error) throw pm.error;
+    }
+    toast("Property inventory mein save ho gayi");
+    inboxParsed = null; refresh();
+  } catch (e) { $("#w-err").textContent = e.message || e; }
+}
+
+/* ================= leads ================= */
+const priorityBadge = t => `<span class="badge ${(t || "").toLowerCase()}">${esc(t || "—")}</span>`;
+function leadForm(l = {}) {
+  modal(l.id ? "Lead edit" : "Naya lead", [
+    { k: "name", label: "Name", value: l.name }, { k: "contact", label: "Contact", value: l.contact },
+    { k: "category", label: "Category", type: "select", options: ["", ...CATEGORIES], value: l.category },
+    { k: "location", label: "Location", value: l.location },
+    { k: "budget_max", label: "Budget max (Rs)", type: "number", value: l.budget_max },
+    { k: "size", label: "Size", type: "number", value: l.size },
+    { k: "size_unit", label: "Size unit", type: "select",
+      options: ["", "Sq. Yards", "Sq. Ft.", "Marla", "Kanal", "Acres"], value: l.size_unit },
+    { k: "requirement_type", label: "Requirement type", type: "select", options: ["", "Buy", "Rent"], value: l.requirement_type || "" },
+    { k: "source", label: "Source", value: l.source },
+    { k: "priority", label: "Priority", type: "select", options: ["Hot", "Warm", "Cold"], value: l.priority || "Warm" },
+    { k: "status", label: "Status", type: "select",
+      options: ["New", "Contacted", "Site Visit", "Negotiation", "Closed", "Lost"], value: l.status || "New" },
+  ], vals => crudSave("leads", l.id, vals));
+}
+function vLeads() {
+  $("#view").innerHTML = `<div class="row spread" style="margin-bottom:12px">
+      <span class="mut">${cache.leads.length} leads (sirf aapke)</span>
+      <button class="btn" id="l-add">+ Naya lead</button></div>
+    ${cache.leads.length ? `<div class="card" style="overflow:auto"><table>
+      <tr><th>Name</th><th>Requirement</th><th>Budget</th><th>Priority</th><th>Status</th><th></th></tr>
+      ${cache.leads.map(l => `<tr><td><b>${esc(l.name)}</b><br><span class="mut">${esc(l.contact || "")}</span></td>
+        <td>${esc([l.category, l.size ? l.size + " " + (l.size_unit || "") : "", l.location].filter(Boolean).join(" · "))}
+            ${l.requirement_type ? `<br><span class="mut">${esc(l.requirement_type)}</span>` : ""}</td>
+        <td>${fmtRs(l.budget_max)}</td><td>${priorityBadge(l.priority)}</td><td>${esc(l.status || "")}</td>
+        <td><div class="row"><button class="btn ghost sm" data-e="${l.id}">Edit</button>
+            <button class="btn danger sm" data-d="${l.id}">Delete</button></div></td></tr>`).join("")}
+      </table></div>` : empty("Abhi koi lead nahi — pehla lead add karo.")}`;
+  $("#l-add").onclick = () => leadForm();
+  document.querySelectorAll("[data-e]").forEach(b => b.onclick = () =>
+    leadForm(cache.leads.find(l => l.id === b.dataset.e)));
+  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("leads", b.dataset.d));
+}
+
+/* ================= followups ================= */
+function vFollowups() {
+  const leadName = id => cache.leads.find(l => l.id === id)?.name || "—";
+  const sorted = [...cache.followups].sort((a, b) =>
+    isDone(a) - isDone(b) || String(a.due_at).localeCompare(String(b.due_at)));
+  $("#view").innerHTML = `<div class="row spread" style="margin-bottom:12px">
+      <span class="mut">Overdue laal rang mein</span>
+      <button class="btn" id="f-add">+ Follow-up schedule</button></div>
+    ${sorted.length ? `<div class="card" style="overflow:auto"><table>
+      <tr><th>Due</th><th>Lead</th><th>Title / Note</th><th>Status</th><th></th></tr>
+      ${sorted.map(f => { const od = !isDone(f) && f.due_at && f.due_at.slice(0,10) < today();
+        return `<tr class="${od ? "overdue" : ""}"><td>${fmtDate(f.due_at)}${od ? ' <span class="badge bad">Overdue</span>' : ""}</td>
+        <td>${esc(leadName(f.lead_id))}</td><td>${esc([f.title, f.notes].filter(Boolean).join(" — "))}</td>
+        <td>${isDone(f) ? '<span class="badge ok">Done</span>' : '<span class="badge warm">Pending</span>'}</td>
+        <td><div class="row">${!isDone(f) ? `<button class="btn sm" data-done="${f.id}">Done</button>` : ""}
+          <button class="btn danger sm" data-d="${f.id}">Delete</button></div></td></tr>`; }).join("")}
+      </table></div>` : empty("Koi follow-up nahi.")}`;
+  $("#f-add").onclick = () => { if (!cache.leads.length)
+      return toast("Pehle ek lead add karo", false);
+    modal("Follow-up schedule", [
+    { k: "lead_id", label: "Lead", type: "select",
+      options: cache.leads.map(l => [l.id, l.name]), value: cache.leads[0]?.id },
+    { k: "title", label: "Title", value: "Follow-up call" },
+    { k: "due_at", label: "Due date", type: "date", value: today() },
+    { k: "notes", label: "Note", type: "textarea" },
+  ], vals => crudSave("followups", null, { ...vals, status: "Pending" })); };
+  document.querySelectorAll("[data-done]").forEach(b => b.onclick = async () => {
+    const r = await sb.from("followups").update({ status: "Done" }).eq("id", b.dataset.done);
+    if (r.error) return fail(r.error); toast("Done mark ho gaya"); refresh(); });
+  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("followups", b.dataset.d));
+}
+
+/* ================= matching ================= */
+function matchScore(lead, p) {
+  const w = cache.config;
+  const total = (w.location_weight + w.size_weight + w.budget_weight + w.features_weight) || 100;
+  let loc = 0, size = 0, budget = 0, feat = 0;
+  const hay = [p.location, p.sector, p.block, p.title].filter(Boolean).join(" ").toLowerCase();
+  if (lead.location) loc = hay.includes(lead.location.toLowerCase()) ? 1
+    : lead.location.toLowerCase().split(/\s+/).some(t => t.length > 2 && hay.includes(t)) ? 0.5 : 0;
+  const ls = parseFloat(lead.size), ps = parseFloat(p.size);
+  if (ls && ps) size = Math.max(0, 1 - Math.abs(ls - ps) / Math.max(ls, ps));
+  if (lead.budget_max && p.price) budget = p.price <= lead.budget_max ? 1
+    : Math.max(0, 1 - (p.price - lead.budget_max) / lead.budget_max);
+  const req = (lead.requirement_type || "").toLowerCase();
+  const feats = [p.category, p.facing, p.corner ? "Corner" : "", p.deal_type].filter(Boolean);
+  feat = feats.length ? feats.filter(x => req.includes(String(x).toLowerCase().split(" ")[0]) ||
+    (lead.category && x === lead.category)).length / feats.length : 0;
+  if (lead.category && p.category === lead.category) feat = Math.max(feat, 0.7);
+  if ((req === "buy" && p.deal_type === "Sale") || (req === "rent" && p.deal_type === "Rent"))
+    feat = Math.max(feat, 0.7);
+  return Math.round(100 * (loc * w.location_weight + size * w.size_weight +
+    budget * w.budget_weight + feat * w.features_weight) / total);
+}
+const quality = s => s >= 90 ? ["Excellent", "ex"] : s >= 75 ? ["Good", "gd"]
+  : s >= 60 ? ["Fair", "fr"] : ["Weak", "wk"];
+let matchLeadId = null;
+function vMatching() {
+  if (!cache.leads.length) { $("#view").innerHTML = empty("Matching ke liye pehle ek lead add karo (Customer / Lead)."); return; }
+  const lead = cache.leads.find(l => l.id === matchLeadId) || cache.leads[0];
+  matchLeadId = lead.id;
+  const scored = cache.properties.map(p => ({ p, s: matchScore(lead, p) }))
+    .sort((a, b) => b.s - a.s);
+  const short = cache.shortlist.map(s => ({ s, p: cache.properties.find(p => p.id === s.property_id) }))
+    .filter(x => x.p);
+  $("#view").innerHTML = `
+    <div class="card"><label>Lead chuno</label>
+      <select id="m-lead">${cache.leads.map(l =>
+        `<option value="${l.id}" ${l.id === lead.id ? "selected" : ""}>${esc(l.name)} — ${esc([l.category, l.location].filter(Boolean).join(" · "))} (${fmtRs(l.budget_max)})</option>`).join("")}</select>
+      <p class="mut mt">Weights: location ${cache.config.location_weight}, size ${cache.config.size_weight},
+      budget ${cache.config.budget_weight}, features ${cache.config.features_weight}
+      (System Settings se badlo). Score 90+ Excellent · 75+ Good · 60+ Fair · warna Weak.</p></div>
+    <div class="card" style="overflow:auto"><table>
+      <tr><th>Score</th><th>Property</th><th>Price</th><th></th></tr>
+      ${scored.map(({ p, s }) => { const [q, cls] = quality(s);
+        const inShort = cache.shortlist.some(x => x.property_id === p.id);
+        return `<tr><td><span class="score ${cls}">${s}</span><br><span class="mut">${q}</span></td>
+        <td><b>${esc(p.title || "Property")}</b><br><span class="mut">${esc([p.category, p.location, p.sector,
+          p.size ? p.size + " " + (p.size_unit || "") : ""].filter(Boolean).join(" · "))}</span></td>
+        <td>${fmtRs(p.price)}</td>
+        <td><button class="btn ${inShort ? "" : "ghost"} sm" data-ms="${p.id}">
+          ${inShort ? "★ Shortlisted" : "☆ Shortlist"}</button></td></tr>`; }).join("")}
+      </table></div>
+    <div class="card"><h3>Meri shortlist (${short.length})</h3>
+      ${short.map(({ s, p }) => `<div class="row spread" style="padding:6px 0;border-bottom:1px solid var(--line)">
+        <span>${esc(p.title || "Property")} <span class="mut">${fmtRs(p.price)}</span></span>
+        <button class="btn danger sm" data-unshort="${s.id}">Remove</button></div>`).join("")
+        || '<p class="mut">Shortlist khali hai.</p>'}</div>`;
+  $("#m-lead").onchange = e => { matchLeadId = e.target.value; vMatching(); };
+  document.querySelectorAll("[data-ms]").forEach(b => b.onclick = () => toggleShortlist(b.dataset.ms));
+  document.querySelectorAll("[data-unshort]").forEach(b => b.onclick = async () => {
+    const r = await sb.from("shortlist").delete().eq("id", b.dataset.unshort);
+    if (r.error) return fail(r.error); refresh(); });
+}
+
+/* ================= deals ================= */
+function dealForm(d = {}) {
+  modal(d.id ? "Deal edit" : "Nayi deal", [
+    { k: "title", label: "Title", value: d.title },
+    { k: "client_name", label: "Client name", value: d.client_name },
+    { k: "client_contact", label: "Client contact", value: d.client_contact },
+    { k: "property_id", label: "Property (optional)", type: "select",
+      options: [["", "— none —"], ...cache.properties.map(p => [p.id, p.title || p.location || "Property"])],
+      value: d.property_id || "" },
+    { k: "stage", label: "Stage", type: "select", options: STAGES, value: d.stage || "New Lead" },
+    { k: "deal_value", label: "Deal value (Rs)", type: "number", value: d.deal_value },
+    { k: "expected_commission", label: "Expected commission (Rs)", type: "number", value: d.expected_commission },
+    { k: "expected_close_date", label: "Expected close date", type: "date", value: d.expected_close_date },
+    { k: "notes", label: "Notes", type: "textarea", value: d.notes },
+  ], vals => crudSave("deals", d.id, vals));
+}
+function vDeals() {
+  $("#view").innerHTML = `<div class="row spread" style="margin-bottom:12px">
+      <span class="mut">Pipeline: ${STAGES.join(" → ")}</span>
+      <button class="btn" id="d-add">+ Nayi deal</button></div>
+    <div class="grid g3">${STAGES.map(s => {
+      const ds = cache.deals.filter(d => d.stage === s);
+      return `<div class="card"><h4 style="margin:0 0 8px">${s} <span class="badge">${ds.length}</span></h4>
+        ${ds.map(d => `<div style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px">
+          <b>${esc(d.title || "Deal")}</b><br><span class="mut">${fmtRs(d.deal_value)}${
+            d.client_name ? " · " + esc(d.client_name) : ""}${
+            d.property_id ? " · " + esc(cache.properties.find(p => p.id === d.property_id)?.title || "") : ""}${
+            d.expected_close_date ? " · close: " + fmtDate(d.expected_close_date) : ""}</span>
+          ${d.notes ? `<br><span class="mut">${esc(d.notes)}</span>` : ""}
+          <div class="row mt"><select data-stage="${d.id}" style="width:auto;padding:4px">
+            ${STAGES.map(x => `<option ${x === s ? "selected" : ""}>${x}</option>`).join("")}</select>
+            <button class="btn ghost sm" data-e="${d.id}">Edit</button>
+            <button class="btn danger sm" data-d="${d.id}">Delete</button></div></div>`).join("")
+          || '<p class="mut">—</p>'}</div>`; }).join("")}</div>`;
+  $("#d-add").onclick = () => dealForm();
+  document.querySelectorAll("[data-stage]").forEach(sel => sel.onchange = async () => {
+    const r = await sb.from("deals").update({ stage: sel.value }).eq("id", sel.dataset.stage);
+    if (r.error) return fail(r.error); toast("Stage badal gaya: " + sel.value); refresh(); });
+  document.querySelectorAll("[data-e]").forEach(b => b.onclick = () =>
+    dealForm(cache.deals.find(d => d.id === b.dataset.e)));
+  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("deals", b.dataset.d));
+}
+
+/* ================= dealers & commission ================= */
+function vDealers() {
+  $("#view").innerHTML = `<div class="row spread" style="margin-bottom:12px">
+      <span class="mut">${cache.dealers.length} dealers / agents</span>
+      <button class="btn" id="dl-add">+ Dealer add</button></div>
+    ${cache.dealers.length ? `<div class="card" style="overflow:auto"><table>
+      <tr><th>Name</th><th>Contact</th><th>Areas</th><th>Notes</th><th></th></tr>
+      ${cache.dealers.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(d.contact || "")}</td>
+        <td>${esc(d.areas || "")}</td><td>${esc(d.notes || "")}</td>
+        <td><div class="row"><button class="btn ghost sm" data-e="${d.id}">Edit</button>
+        <button class="btn danger sm" data-d="${d.id}">Delete</button></div></td></tr>`).join("")}
+      </table></div>` : empty("Koi dealer nahi.")}`;
+  const form = (d = {}) => modal(d.id ? "Dealer edit" : "Dealer add", [
+    { k: "name", label: "Name", value: d.name }, { k: "contact", label: "Contact", value: d.contact },
+    { k: "areas", label: "Areas", value: d.areas }, { k: "notes", label: "Notes", type: "textarea", value: d.notes },
+  ], vals => crudSave("dealers", d.id, vals));
+  $("#dl-add").onclick = () => form();
+  document.querySelectorAll("[data-e]").forEach(b => b.onclick = () =>
+    form(cache.dealers.find(d => d.id === b.dataset.e)));
+  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("dealers", b.dataset.d));
+}
+function vCommission() {
+  const due = cache.commissions.filter(c => c.status !== "paid");
+  const paid = cache.commissions.filter(c => c.status === "paid");
+  const sum = arr => arr.reduce((s, c) => s + Number(c.amount || 0), 0);
+  $("#view").innerHTML = `
+    <div class="grid g4">
+      <div class="card"><div class="stat">${fmtRs(sum(due))}</div><div class="mut">Commission due / pending</div></div>
+      <div class="card"><div class="stat">${fmtRs(sum(paid))}</div><div class="mut">Commission paid</div></div>
+    </div>
+    <div class="row spread" style="margin-bottom:12px"><span class="mut">${cache.commissions.length} entries</span>
+      <button class="btn" id="c-add">+ Commission add</button></div>
+    ${cache.commissions.length ? `<div class="card" style="overflow:auto"><table>
+      <tr><th>Deal</th><th>Amount</th><th>%</th><th>Status</th><th>Due date</th><th></th></tr>
+      ${cache.commissions.map(c => `<tr><td>${esc(cache.deals.find(d => d.id === c.deal_id)?.title || c.notes || "—")}</td>
+        <td>${fmtRs(c.amount)}</td><td>${c.percent ?? "—"}</td>
+        <td>${c.status === "paid" ? '<span class="badge ok">Paid</span>' : '<span class="badge warm">Pending / Due</span>'}</td>
+        <td>${fmtDate(c.due_date)}</td>
+        <td><div class="row">${c.status !== "paid" ? `<button class="btn sm" data-paid="${c.id}">Paid mark</button>` : ""}
+          <button class="btn ghost sm" data-e="${c.id}">Edit</button>
+          <button class="btn danger sm" data-d="${c.id}">Delete</button></div></td></tr>`).join("")}
+      </table></div>` : empty("Koi commission entry nahi.")}`;
+  const form = (c = {}) => modal(c.id ? "Commission edit" : "Commission add", [
+    { k: "deal_id", label: "Deal (optional)", type: "select",
+      options: [["", "— none —"], ...cache.deals.map(d => [d.id, d.title || "Deal"])], value: c.deal_id || "" },
+    { k: "amount", label: "Amount (Rs)", type: "number", value: c.amount },
+    { k: "percent", label: "Percent (%)", type: "number", value: c.percent },
+    { k: "status", label: "Status", type: "select", options: ["pending", "due", "paid"], value: c.status || "pending" },
+    { k: "due_date", label: "Due date", type: "date", value: c.due_date },
+    { k: "notes", label: "Notes", value: c.notes },
+  ], vals => crudSave("commissions", c.id, vals));
+  $("#c-add").onclick = () => form();
+  document.querySelectorAll("[data-paid]").forEach(b => b.onclick = async () => {
+    const r = await sb.from("commissions").update({ status: "paid", paid_at: new Date().toISOString() }).eq("id", b.dataset.paid);
+    if (r.error) return fail(r.error); toast("Paid mark ho gaya"); refresh(); });
+  document.querySelectorAll("[data-e]").forEach(b => b.onclick = () =>
+    form(cache.commissions.find(c => c.id === b.dataset.e)));
+  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("commissions", b.dataset.d));
+}
+
+/* ================= reports ================= */
+function vReports() {
+  const countBy = (arr, key) => arr.reduce((m, x) => {
+    const k = x[key] || "(empty)"; m[k] = (m[k] || 0) + 1; return m; }, {});
+  const table = (title, obj) => `<div class="card"><h3>${title}</h3><table>${
+    Object.entries(obj).sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => `<tr><td>${esc(k)}</td><td><b>${v}</b></td></tr>`).join("")
+    || '<tr><td class="mut">Data nahi</td></tr>'}</table></div>`;
+  const pipelineValue = cache.deals.filter(d => !["Closed Lost"].includes(d.stage))
+    .reduce((s, d) => s + Number(d.deal_value || 0), 0);
+  const wonValue = cache.deals.filter(d => d.stage === "Closed Won")
+    .reduce((s, d) => s + Number(d.deal_value || 0), 0);
+  $("#view").innerHTML = `
+    <div class="grid g4">
+      <div class="card"><div class="stat">${fmtRs(pipelineValue)}</div><div class="mut">Pipeline value</div></div>
+      <div class="card"><div class="stat">${fmtRs(wonValue)}</div><div class="mut">Closed Won value</div></div>
+      <div class="card"><div class="stat">${fmtRs(cache.commissions.filter(c => c.status !== "paid")
+        .reduce((s, c) => s + Number(c.amount || 0), 0))}</div><div class="mut">Commission due</div></div>
+      <div class="card"><div class="stat">${fmtRs(cache.commissions.filter(c => c.status === "paid")
+        .reduce((s, c) => s + Number(c.amount || 0), 0))}</div><div class="mut">Commission paid</div></div>
+    </div>
+    <div class="grid g3">
+      ${table("Properties by category", countBy(cache.properties, "category"))}
+      ${table("Properties by status", countBy(cache.properties, "status"))}
+      ${table("Properties by location / city", countBy(cache.properties, "location"))}
+      ${table("Leads by priority", countBy(cache.leads, "priority"))}
+      ${table("Deals by stage", countBy(cache.deals, "stage"))}
+      ${table("Properties by deal type", countBy(cache.properties, "deal_type"))}
+    </div>
+    <p class="mut">Note: counts aapke plan mein visible properties par hain${
+      isPremium() ? "." : ` — ${cache.locked} properties Light plan par locked hain.`}</p>`;
+}
+
+/* ================= users (admin) & settings ================= */
+function vUsers() {
+  if (!isAdmin()) { $("#view").innerHTML = empty("🔒 User Management sirf master admin ke liye hai."); return; }
+  $("#view").innerHTML = `<div class="card" style="overflow:auto"><table>
+    <tr><th>User</th><th>Role</th><th>Plan</th><th>Expiry</th><th>Plan assign</th></tr>
+    ${cache.profiles.map(p => `<tr><td><b>${esc(p.full_name || "")}</b><br>
+        <span class="mut">${esc(p.email || p.id)}</span></td>
+      <td>${esc(p.role || "")}</td>
+      <td><span class="badge ${p.plan === "premium" ? "premium" : ""}">${esc(p.plan || "light")}</span></td>
+      <td>${fmtDate(p.plan_expiry)}</td>
+      <td>${p.id === user.id ? '<span class="mut">(aap)</span>' : `<div class="row">
+        <select id="plan-${p.id}" style="width:auto"><option value="light" ${p.plan !== "premium" ? "selected" : ""}>Light</option>
+          <option value="premium" ${p.plan === "premium" ? "selected" : ""}>Premium</option></select>
+        <input id="exp-${p.id}" type="date" style="width:auto"
+          value="${p.plan_expiry ? p.plan_expiry.slice(0,10) : ""}">
+        <input id="lim-${p.id}" type="number" min="0" title="Daily limit (Light)"
+          style="width:72px" value="${p.daily_limit ?? 20}">
+        <button class="btn sm" data-assign="${p.id}">Save</button></div>`}</td></tr>`).join("")}
+    </table></div>
+    <p class="mut">Light = roz 20 properties, contact hidden, videos nahi. Premium = sab kuch.
+    Expiry guzarne par user Light par wapas chala jata hai (DB gating).</p>`;
+  document.querySelectorAll("[data-assign]").forEach(b => b.onclick = async () => {
+    const id = b.dataset.assign;
+    const r = await sb.from("profiles").update({
+      plan: $("#plan-" + id).value,
+      plan_expiry: $("#exp-" + id).value || null,
+      daily_limit: Number($("#lim-" + id).value) || 0 }).eq("id", id);
+    if (r.error) return fail(r.error);
+    toast("Plan assign ho gaya"); refresh();
+  });
+}
+function vSettings() {
+  const w = cache.config;
+  $("#view").innerHTML = `
+    <div class="grid g2">
+      <div class="card"><h3>Meri profile</h3>
+        <label>Full name</label><input id="s-name" value="${esc(profile.full_name || "")}">
+        <label>Email</label><input value="${esc(profile.email || user.email)}" disabled>
+        <p class="mut">Role: <b>${esc(profile.role || "")}</b> · Plan:
+          <span class="badge ${isPremium() ? "premium" : ""}">${planLabel()}</span>
+          ${profile.plan_expiry ? " · Expiry: " + fmtDate(profile.plan_expiry) : ""}</p>
+        <button class="btn" id="s-save">Profile save</button></div>
+      <div class="card"><h3>Matching weights</h3>
+        ${[["location","Location"],["size","Size"],["budget","Budget"],["features","Features"]]
+          .map(([k, l]) => `<label>${l} weight</label>
+            <input id="s-w-${k}" type="number" min="0" value="${w[k + "_weight"]}">`).join("")}
+        <label>Min score (match)</label>
+        <input id="s-min-score" type="number" min="0" max="100" value="${w.min_score ?? 60}">
+        <label>Max price variance (%)</label>
+        <input id="s-max-var" type="number" min="0" value="${w.max_price_variance ?? 20}">
+        <p class="mut">Score in weights ke hisaab se 0–100 banta hai (total normalize ho jata hai).</p>
+        <button class="btn" id="s-wsave">Weights save</button></div>
+    </div>`;
+  $("#s-save").onclick = async () => {
+    const r = await sb.from("profiles").update({ full_name: $("#s-name").value.trim() })
+      .eq("id", user.id).select().single();
+    if (r.error) return fail(r.error);
+    profile = r.data; toast("Profile save ho gayi"); renderShell();
+  };
+  $("#s-wsave").onclick = async () => {
+    const vals = { user_id: user.id,
+      location_weight: Number($("#s-w-location").value) || 0,
+      size_weight: Number($("#s-w-size").value) || 0,
+      budget_weight: Number($("#s-w-budget").value) || 0,
+      features_weight: Number($("#s-w-features").value) || 0,
+      min_score: Number($("#s-min-score").value) || 0,
+      max_price_variance: Number($("#s-max-var").value) || 0 };
+    const r = await sb.from("matching_config").upsert(vals, { onConflict: "user_id" });
+    if (r.error) return fail(r.error);
+    toast("Weights save ho gaye"); refresh();
+  };
+}
+
+boot();
+</script>
+</body>
+</html>
