@@ -6,11 +6,20 @@
 --   * Ek shared MASTER INVENTORY hai. Properties sirf master_admin add karta
 --     hai (APK usi ke paas hai, WhatsApp groups se properties aati hain).
 --   * Users dashboard link se login karte hain (subscriber).
---   * LIGHT plan : roz sirf daily_limit (default 20) latest properties,
---                  contact / owner / original message / source group HIDDEN,
---                  videos NAHI milti.
---   * PREMIUM    : sab properties, sab fields, videos bhi.
---   * Signup par default: Light plan, 7 din trial.
+--   * FREE plan    : roz sirf AAJ ki latest 20 properties,
+--                    contact / owner / original message / source group HIDDEN,
+--                    videos NAHI milti.
+--   * STANDARD     : roz sirf AAJ ki latest 100 properties, contact VISIBLE,
+--                    lekin owner / original message / source group HIDDEN,
+--                    videos NAHI milti.
+--   * PREMIUM      : sab properties (purani bhi), sab fields, videos + alerts.
+--   * Signup par default: plan 'free', lekin pehle 7 din PREMIUM-level trial
+--     (profiles.trial_ends_at). Trial khatam hote hi user khud FREE ho jata
+--     hai — koi cron / manual downgrade nahi chahiye, my_plan() har query
+--     par effective plan nikaalta hai.
+--   * Purana 'light' plan ab 'free' hai. Jo database pehle se live hai us par
+--     ye file dobara chalane ke bajaye migration-plans.sql chalao (wahi
+--     purane users ko free par le jata hai, un ko naya trial NAHI milta).
 --
 -- Istemaal: Supabase Dashboard -> SQL Editor -> ye poori file paste karke Run.
 -- File idempotent hai jahan mumkin ho (dobara chalane se data delete nahi hota,
@@ -32,21 +41,37 @@ create extension if not exists pgcrypto;
 -- ----------------------------------------------------------------------------
 -- profiles: har login user ki profile (auth.users se 1-to-1)
 --   role: 'master_admin' (Talal/APK wala) ya 'subscriber' (dashboard user)
---   plan: 'light' ya 'premium'; plan_expiry guzar jaye to user auto light
---         samjha jata hai (my_plan() function dekho, Section 2).
+--   plan: 'free' / 'standard' / 'premium' — ye PAID plan hai. plan_expiry
+--         guzar jaye to effective plan auto 'free' samjha jata hai.
+--   trial_ends_at: signup par now() + 7 din. Jab tak ye waqt baaki hai,
+--         effective plan 'premium' hai chahe plan 'free' hi kyun na ho.
+--         Effective plan hamesha my_plan() se nikaalo (Section 3), plan
+--         column ko direct parh kar faisla mat karo.
+--   daily_limit: sirf display/mirror column (free 20, standard 100,
+--         premium 1000000). Asal limit my_daily_limit() deta hai, taaki
+--         trial shuru/khatam ya plan expire hone par column update kiye
+--         baghair limit khud badal jaye.
 -- ----------------------------------------------------------------------------
 create table if not exists public.profiles (
-  id           uuid primary key references auth.users (id) on delete cascade,
-  email        text,
-  full_name    text,
-  role         text not null default 'subscriber'
-               check (role in ('master_admin', 'subscriber')),
-  plan         text not null default 'light'
-               check (plan in ('light', 'premium')),
-  plan_expiry  timestamptz,
-  daily_limit  int  not null default 20 check (daily_limit >= 0),
-  created_at   timestamptz not null default now()
+  id             uuid primary key references auth.users (id) on delete cascade,
+  email          text,
+  full_name      text,
+  role           text not null default 'subscriber'
+                 check (role in ('master_admin', 'subscriber')),
+  plan           text not null default 'free'
+                 check (plan in ('free', 'standard', 'premium')),
+  plan_expiry    timestamptz,
+  trial_ends_at  timestamptz,
+  daily_limit    int  not null default 20 check (daily_limit >= 0),
+  created_at     timestamptz not null default now()
 );
+
+-- Agar profiles table pehle se maujood thi (purani schema) to naya column
+-- yahan add ho jata hai. NOTE: purane live database par plan values /
+-- check constraint badalne ke liye migration-plans.sql chalana hai,
+-- sirf ye file dobara chalana kaafi nahi.
+alter table public.profiles
+  add column if not exists trial_ends_at timestamptz;
 
 -- ----------------------------------------------------------------------------
 -- properties: MASTER INVENTORY (shared). Sirf master_admin likh sakta hai,
@@ -67,17 +92,17 @@ create table if not exists public.properties (
   size             numeric,
   size_unit        text,            -- maslan Sq Yd / Marla / Kanal / Sq Ft
   price            bigint,          -- PKR mein poori qeemat (maslan 12500000)
-  contact          text,            -- LIGHT se hidden
-  owner_name       text,            -- LIGHT se hidden
+  contact          text,            -- FREE se hidden; STANDARD + PREMIUM ko visible
+  owner_name       text,            -- sirf PREMIUM ko visible
   facing           text,
   corner           boolean,
   status           text not null default 'Available',
-  source_group     text,            -- LIGHT se hidden (kis WhatsApp group se aaya)
-  original_message text,            -- LIGHT se hidden (asli WhatsApp message)
+  source_group     text,            -- sirf PREMIUM ko visible (kis WhatsApp group se aaya)
+  original_message text,            -- sirf PREMIUM ko visible (asli WhatsApp message)
   fingerprint      text unique,     -- duplicate check; null ho to multiple chal sakte hain
   maps_url         text,
   notes            text,            -- NOTE: notes mein contact number na likho,
-                                    -- ye light users ko bhi dikhta hai
+                                    -- ye free/standard users ko bhi dikhta hai
   created_by       uuid references public.profiles (id) on delete set null,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now()
@@ -86,7 +111,8 @@ create table if not exists public.properties (
 -- ----------------------------------------------------------------------------
 -- property_media: property ki images/videos. Asli file Storage bucket
 -- 'property-media' mein hoti hai (Section 6), yahan sirf us ka path hai.
--- Videos sirf premium/master ko milti hain (policy Section 4 mein hai).
+-- Videos sirf premium ko milti hain (trial wala user bhi effective premium
+-- hai; master_admin bhi). Free/standard ko kabhi nahi (policy Section 5).
 -- ----------------------------------------------------------------------------
 create table if not exists public.property_media (
   id           uuid primary key default gen_random_uuid(),
@@ -260,10 +286,15 @@ as $$
   );
 $$;
 
--- Abhi wale user ka EFFECTIVE plan:
+-- Abhi wale user ka EFFECTIVE plan — gating ka har faisla isi se hota hai:
 --   * master_admin hamesha 'premium' (us par koi pabandi nahi)
---   * plan_expiry guzar gaya ho to 'light' (premium khatam, auto downgrade)
---   * profile na mile / login na ho to 'light' (sab se mehfooz default)
+--   * trial chal raha ho (trial_ends_at > now()) to 'premium' — chahe paid
+--     plan 'free' ho ya 'standard' (trial premium-level hai)
+--   * paid plan 'standard'/'premium' aur plan_expiry null ya future mein ho
+--     to wahi plan
+--   * warna 'free' (trial khatam, ya paid plan expire — auto downgrade,
+--     koi cron nahi chahiye)
+--   * profile na mile / login na ho to 'free' (sab se mehfooz default)
 create or replace function public.my_plan()
 returns text
 language sql
@@ -275,19 +306,28 @@ as $$
     (
       select case
                when p.role = 'master_admin' then 'premium'
-               when p.plan = 'premium'
+               when p.trial_ends_at is not null
+                    and p.trial_ends_at > now() then 'premium'
+               when p.plan in ('standard', 'premium')
                     and (p.plan_expiry is null or p.plan_expiry > now())
-                 then 'premium'
-               else 'light'
+                 then p.plan
+               else 'free'
              end
       from public.profiles p
       where p.id = auth.uid()
     ),
-    'light'
+    'free'
   );
 $$;
 
--- Light user ko roz kitni properties milengi (profiles.daily_limit, default 20)
+-- Roz kitni properties milengi — EFFECTIVE plan se (my_plan()):
+--   premium (trial/master bhi) -> 1000000 (amlan unlimited; asal mein view
+--                                  premium ko sab rows deta hai, ye limit
+--                                  sirf free/standard par lagti hai)
+--   standard -> 100 (AAJ ki latest 100)
+--   free     -> 20  (AAJ ki latest 20)
+-- profiles.daily_limit column par bharosa nahi karte, warna trial khatam /
+-- plan expire hone par limit purani reh jati.
 create or replace function public.my_daily_limit()
 returns int
 language sql
@@ -295,19 +335,19 @@ stable
 security definer
 set search_path = ''
 as $$
-  select coalesce(
-    (select greatest(p.daily_limit, 0)
-       from public.profiles p
-      where p.id = auth.uid()),
-    20
-  );
+  select case public.my_plan()
+           when 'premium'  then 1000000
+           when 'standard' then 100
+           else 20
+         end;
 $$;
 
 -- Kya ye property abhi wale user ko dikh sakti hai?
---   premium/master: har property.
---   light: sirf AAJ ki (Asia/Karachi date) latest daily_limit properties.
+--   premium (trial/master bhi): har property.
+--   free/standard: sirf AAJ ki (Asia/Karachi date) latest my_daily_limit()
+--                  properties (free 20, standard 100).
 -- Ye function property_media / shortlist / storage policies mein use hota hai,
--- taaki light user locked property ki tasaveer bhi na nikaal sake.
+-- taaki free/standard user locked property ki tasaveer bhi na nikaal sake.
 create or replace function public.property_visible_to_me(p_property_id uuid)
 returns boolean
 language sql
@@ -332,9 +372,9 @@ as $$
 $$;
 
 -- Storage object parh sakta hai ya nahi (Section 7 ki policy use karti hai):
---   master/premium: bucket ki har file.
---   light: sirf woh IMAGE jo us ko dikhne wali property ki ho.
--- Is se video files light user ke liye storage level par bhi band hain,
+--   premium (trial/master bhi): bucket ki har file.
+--   free/standard: sirf woh IMAGE jo us ko dikhne wali property ki ho.
+-- Is se video files free/standard user ke liye storage level par bhi band hain,
 -- chahe us ko file ka path kahin se mil bhi jaye.
 create or replace function public.can_read_property_media_object(p_object_name text)
 returns boolean
@@ -356,9 +396,10 @@ as $$
   end;
 $$;
 
--- RPC: light user ke liye kitni properties LOCKED hain
+-- RPC: free/standard user ke liye kitni properties LOCKED hain
 -- (dashboard par "X aur properties Premium mein" dikhane ke liye).
--- premium/master ke liye hamesha 0. Locked = kul properties - dikhne wali.
+-- premium (trial/master bhi) ke liye hamesha 0.
+-- Locked = kul properties - dikhne wali.
 create or replace function public.locked_property_count()
 returns bigint
 language sql
@@ -412,10 +453,13 @@ grant execute on function public.locked_property_count() to authenticated;
 -- ke haq se properties parhta hai aur table ki RLS bypass karta hai — LEKIN
 -- gating ye khud karta hai:
 --   * login na ho            -> koi row nahi
---   * premium / master_admin -> sab rows, sab fields
---   * light                  -> sirf AAJ ki latest daily_limit rows, aur
---                               contact / owner_name / original_message /
+--   * premium (trial/master) -> sab rows, sab fields
+--   * standard               -> sirf AAJ ki latest 100 rows; contact visible,
+--                               lekin owner_name / original_message /
 --                               source_group hamesha NULL
+--   * free                   -> sirf AAJ ki latest 20 rows, aur contact /
+--                               owner_name / original_message / source_group
+--                               hamesha NULL
 -- Frontend query maslan:
 --   supabase.from('properties_for_me').select('*').order('created_at', ...)
 -- ============================================================================
@@ -449,7 +493,8 @@ select
   r.size,
   r.size_unit,
   r.price,
-  case when me.plan = 'premium' then r.contact else null end          as contact,
+  case when me.plan in ('standard', 'premium')
+       then r.contact else null end                                    as contact,
   case when me.plan = 'premium' then r.owner_name else null end       as owner_name,
   r.facing,
   r.corner,
@@ -550,9 +595,9 @@ create policy properties_master_all on public.properties
 -- ----------------------------------------------------------------------------
 -- property_media policies
 --   parhna : images us property ki jo user ko dikh sakti hai;
---            videos sirf premium/master ko.
---            (Light ko locked property ki image bhi nahi milti, aur video
---            row to bilkul nahi — chahe property aaj ki hi kyun na ho.)
+--            videos sirf premium ko (trial/master bhi premium hain).
+--            (Free/standard ko locked property ki image bhi nahi milti, aur
+--            video row to bilkul nahi — chahe property aaj ki hi kyun na ho.)
 --   likhna : sirf master_admin (APK se upload wahi karta hai)
 -- ----------------------------------------------------------------------------
 drop policy if exists property_media_select on public.property_media;
@@ -627,9 +672,10 @@ create policy followups_own on public.followups
   );
 
 -- shortlist: sirf apni; aur sirf woh property jo user ko dikh sakti hai
--- (light user locked property shortlist karke us ka data nahi nikaal sakta;
---  pehle se shortlist ki hui property plan expire hone par bhi list mein
---  rehti hai lekin us ki tafseel view se nahi milegi jab tak premium na ho)
+-- (free/standard user locked property shortlist karke us ka data nahi
+--  nikaal sakta; pehle se shortlist ki hui property plan expire hone par
+--  bhi list mein rehti hai lekin us ki tafseel view se nahi milegi jab
+--  tak woh dobara visible na ho)
 drop policy if exists shortlist_select on public.shortlist;
 create policy shortlist_select on public.shortlist
   for select to authenticated
@@ -673,7 +719,9 @@ create policy audit_log_insert on public.audit_log
 
 -- ----------------------------------------------------------------------------
 -- 6a. Signup trigger: auth.users mein naya user bane to profiles row khud
---     ban jaye — role subscriber, plan light, 7 din trial.
+--     ban jaye — role subscriber, paid plan 'free', plan_expiry null, aur
+--     trial_ends_at = now() + 7 din (pehle 7 din premium-level access,
+--     phir khud FREE — my_plan() dekho).
 --     full_name signup metadata se aata hai agar frontend ne bheja ho.
 -- ----------------------------------------------------------------------------
 create or replace function public.handle_new_user()
@@ -683,14 +731,16 @@ security definer
 set search_path = ''
 as $$
 begin
-  insert into public.profiles (id, email, full_name, role, plan, plan_expiry, daily_limit)
+  insert into public.profiles
+    (id, email, full_name, role, plan, plan_expiry, trial_ends_at, daily_limit)
   values (
     new.id,
     new.email,
     coalesce(new.raw_user_meta_data ->> 'full_name',
              new.raw_user_meta_data ->> 'name'),
     'subscriber',
-    'light',
+    'free',
+    null,
     now() + interval '7 days',
     20
   )
@@ -706,16 +756,21 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- Jo users is schema se PEHLE signup kar chuke hain, un ki profile bhi bana do
--- (dobara chalane par maujooda profiles ko haath nahi lagta).
-insert into public.profiles (id, email, full_name, role, plan, plan_expiry, daily_limit)
+-- Jo users is schema se PEHLE signup kar chuke hain aur jin ki profile abhi
+-- tak nahi bani, un ki profile bhi bana do — bilkul naye signup jaisi
+-- (free + 7 din trial). Dobara chalane par maujooda profiles ko haath nahi
+-- lagta (on conflict do nothing), is liye purane users ko is se naya trial
+-- nahi milta.
+insert into public.profiles
+  (id, email, full_name, role, plan, plan_expiry, trial_ends_at, daily_limit)
 select
   u.id,
   u.email,
   coalesce(u.raw_user_meta_data ->> 'full_name',
            u.raw_user_meta_data ->> 'name'),
   'subscriber',
-  'light',
+  'free',
+  null,
   now() + interval '7 days',
   20
 from auth.users u
@@ -723,8 +778,9 @@ on conflict (id) do nothing;
 
 -- ----------------------------------------------------------------------------
 -- 6b. Plan/role protection: aam user apni profile mein sirf full_name jaisi
---     cheezein badal sakta hai. role / plan / plan_expiry / daily_limit /
---     email / id badalne ki koshish ho to update ruk jayegi.
+--     cheezein badal sakta hai. role / plan / plan_expiry / trial_ends_at /
+--     daily_limit / email / id badalne ki koshish ho to update ruk jayegi
+--     (warna user khud apna trial barha kar hamesha premium reh sakta tha).
 --     Master_admin ye sab badal sakta hai (plan assign karna usi ka kaam hai).
 --     SQL Editor se chalayi gayi query (auth.uid() null) bhi chalegi — isi
 --     liye pehle master ko promote karna neeche wali comment wali query se
@@ -742,8 +798,9 @@ begin
        or new.email       is distinct from old.email
        or new.role        is distinct from old.role
        or new.plan        is distinct from old.plan
-       or new.plan_expiry is distinct from old.plan_expiry
-       or new.daily_limit is distinct from old.daily_limit
+       or new.plan_expiry   is distinct from old.plan_expiry
+       or new.trial_ends_at is distinct from old.trial_ends_at
+       or new.daily_limit   is distinct from old.daily_limit
        or new.created_at  is distinct from old.created_at then
       raise exception 'Plan/role sirf master_admin badal sakta hai';
     end if;
@@ -786,12 +843,12 @@ create trigger properties_set_updated_at
 -- ----------------------------------------------------------------------------
 -- Bucket private rakho (public = false). Public bucket hota to jis ke paas
 -- bhi file ka URL hota woh bina login video dekh leta — gating khatam.
--- Sahi tareeqa: frontend property_media rows parhta hai (videos light ko
--- milti hi nahi), phir har file ke liye SIGNED URL banata hai:
+-- Sahi tareeqa: frontend property_media rows parhta hai (videos free/
+-- standard ko milti hi nahi), phir har file ke liye SIGNED URL banata hai:
 --   supabase.storage.from('property-media').createSignedUrl(path, 3600)
 -- Signed URL bhi neeche wali select policy se guzarta hai, aur policy
--- can_read_property_media_object() se check karti hai: light user sirf
--- apni dikhne wali property ki IMAGE ka signed URL bana sakta hai,
+-- can_read_property_media_object() se check karti hai: free/standard user
+-- sirf apni dikhne wali property ki IMAGE ka signed URL bana sakta hai,
 -- video ka nahi — chahe use path maloom bhi ho.
 -- Upload / delete sirf master_admin (APK wala).
 -- Path ka mashwara: properties/<property_id>/images/<file> aur
@@ -851,13 +908,31 @@ create policy property_media_objects_delete on storage.objects
 --    (apna asal email likh kar, -- hata kar):
 --
 -- update public.profiles
--- set role = 'master_admin', plan = 'premium', plan_expiry = null
+-- set role = 'master_admin', plan = 'premium', plan_expiry = null,
+--     trial_ends_at = null, daily_limit = 1000000
 -- where email = 'apna-email@example.com';
 --
--- Is ke baad master_admin dashboard se kisi bhi user ka plan premium/light
--- kar sakta hai, maslan:
+-- Is ke baad master_admin kisi bhi user ka paid plan badal sakta hai:
+--
+-- STANDARD (30 din, roz 100, contact visible, videos nahi):
 -- update public.profiles
--- set plan = 'premium', plan_expiry = now() + interval '30 days'
+-- set plan = 'standard', plan_expiry = now() + interval '30 days',
+--     daily_limit = 100
 -- where email = 'customer@example.com';
--- (plan_expiry guzarte hi user khud light ho jata hai, kuch aur nahi karna.)
+--
+-- PREMIUM (30 din, sab kuch, videos + alerts):
+-- update public.profiles
+-- set plan = 'premium', plan_expiry = now() + interval '30 days',
+--     daily_limit = 1000000
+-- where email = 'customer@example.com';
+--
+-- FREE par wapas (trial bhi khatam karna ho to trial_ends_at = null):
+-- update public.profiles
+-- set plan = 'free', plan_expiry = null, trial_ends_at = null,
+--     daily_limit = 20
+-- where email = 'customer@example.com';
+--
+-- plan_expiry ya trial_ends_at guzarte hi user khud FREE ho jata hai,
+-- kuch aur nahi karna. daily_limit sirf mirror hai — asal limit
+-- my_daily_limit() effective plan se deta hai.
 -- ============================================================================

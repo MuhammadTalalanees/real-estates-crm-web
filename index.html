@@ -42,6 +42,11 @@ background:#e6f2fd;color:var(--blue2);line-height:1.5}
 .badge.premium{background:#fdf3d7;color:var(--gold)}.badge.hot{background:#fde8e8;color:var(--bad)}
 .badge.warm{background:#fdf0dd;color:var(--warn)}.badge.cold{background:#eef1f3;color:#5b6770}
 .badge.ok{background:#e4f3e5;color:var(--ok)}.badge.bad{background:#fde8e8;color:var(--bad)}
+button.badge{border:0;cursor:pointer;font:inherit}
+.plancard.current{border:2px solid var(--blue);box-shadow:0 4px 14px rgba(36,144,239,.16)}
+.plancard ul{list-style:none;margin:12px 0;padding:0}
+.plancard li{padding:5px 0;border-bottom:1px solid var(--line);font-size:13px}
+.plancard li.off{color:var(--mut)}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 th{color:var(--mut);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;background:#fafbfc}
@@ -101,16 +106,46 @@ const MODULES = [
   ["dashboard","Dashboard"],["inventory","Property Inventory"],["inbox","WhatsApp Deal Inbox"],
   ["leads","Customer / Lead"],["followups","Follow-up & Reminders"],["matching","Property Matching"],
   ["deals","Deal / Transaction"],["dealers","Dealer & Agent"],["commission","Commission & Financial"],
-  ["reports","Reports & Analytics"],["users","User Management"],["settings","System Settings"]];
+  ["reports","Reports & Analytics"],["plans","Plans"],["users","User Management"],["settings","System Settings"]];
 
 let sb = null, user = null, profile = null, view = "dashboard";
 let cache = { properties: [], media: [], leads: [], followups: [], deals: [],
   dealers: [], commissions: [], shortlist: [], config: null, locked: 0, profiles: [] };
 
-const isAdmin = () => profile && profile.role === "master_admin";
-const isPremium = () => isAdmin() || (profile && profile.plan === "premium" &&
-  (!profile.plan_expiry || new Date(profile.plan_expiry) > new Date()));
-const planLabel = () => isAdmin() ? "Master Admin" : isPremium() ? "Premium" : "Light";
+/* Plans: Free 20/day (contact hidden, no videos) · Standard 100/day
+   (contact visible, no videos) · Premium all + videos + alerts.
+   An active trial (trial_ends_at in the future) gives Premium-level access;
+   once it ends the user falls back to their stored plan (Free for trial
+   signups). The old stored plan value 'light' is treated as Free, so the
+   dashboard works whether or not the plan migration has run yet. */
+const PLAN_LIMITS = { free: 20, standard: 100, premium: 1000000 };
+const normalizePlan = p => ["standard", "premium"].includes(p?.plan) ? p.plan : "free";
+const isAdmin = (p = profile) => !!p && p.role === "master_admin";
+const trialActive = (p = profile) =>
+  !!p?.trial_ends_at && new Date(p.trial_ends_at) > new Date();
+const trialDaysLeft = (p = profile) => trialActive(p)
+  ? Math.max(1, Math.ceil((new Date(p.trial_ends_at) - Date.now()) / 86400000)) : 0;
+const trialLabel = (p = profile) =>
+  `Trial - ${trialDaysLeft(p)} day${trialDaysLeft(p) === 1 ? "" : "s"} left`;
+function effectivePlan(p = profile) {
+  if (!p) return "free";
+  if (isAdmin(p) || trialActive(p)) return "premium";
+  const plan = normalizePlan(p);
+  if (plan !== "free" && p.plan_expiry && new Date(p.plan_expiry) <= new Date())
+    return "free";
+  return plan;
+}
+const isPremium = (p = profile) => effectivePlan(p) === "premium";
+const canSeeContact = (p = profile) => effectivePlan(p) !== "free";
+const planLabel = (p = profile) => isAdmin(p) ? "Master Admin"
+  : { free: "Free", standard: "Standard", premium: "Premium" }[effectivePlan(p)];
+const badgeLabel = (p = profile) => isAdmin(p) ? "Master Admin"
+  : trialActive(p) ? trialLabel(p) : planLabel(p);
+const badgeClass = (p = profile) => isPremium(p) ? "premium"
+  : effectivePlan(p) === "standard" ? "" : "cold";
+const storedPlanLabel = p =>
+  ({ free: "Free", standard: "Standard", premium: "Premium" })[normalizePlan(p)];
+const gotoPlans = () => { view = "plans"; $("#side")?.classList.remove("open"); renderShell(); };
 
 function toast(msg, ok = true) {
   const t = document.createElement("div");
@@ -149,8 +184,13 @@ async function start() {
   if (error) return fail(error);
   profile = data;
   if (!profile) {
-    // If the signup trigger did not create a profile, try creating one (if RLS allows)
-    const ins = await sb.from("profiles")
+    // If the signup trigger did not create a profile, try creating one (if RLS allows).
+    // Insert plan 'free'; if the plan migration has not run yet the DB check
+    // constraint only allows the old values, so retry with 'light' (= Free).
+    let ins = await sb.from("profiles")
+      .insert({ id: user.id, email: user.email, role: "subscriber", plan: "free" })
+      .select().single();
+    if (ins.error) ins = await sb.from("profiles")
       .insert({ id: user.id, email: user.email, role: "subscriber", plan: "light" })
       .select().single();
     if (ins.error) {
@@ -203,8 +243,10 @@ function renderAuth(mode = "login") {
       <button class="btn" id="a-go" style="flex:1">${mode === "login" ? "Sign in" : "Create account"}</button>
       <button class="btn ghost" id="a-swap" style="flex:1">${mode === "login" ? "Create an account" : "Back to sign in"}</button>
     </div>
-    <p class="mut mt"><b>Light plan:</b> 20 properties per day, contact details hidden, no videos.<br>
-    <b>Premium plan:</b> everything unlocked.</p></div></div>`;
+    <p class="mut mt"><b>Free plan:</b> 20 properties per day, contact details hidden, no videos.<br>
+    <b>Standard plan:</b> 100 properties per day, contact details visible, no videos.<br>
+    <b>Premium plan:</b> all properties, contact details, videos and property alerts.<br>
+    New accounts include a <b>7-day Premium trial</b>.</p></div></div>`;
   $("#a-swap").onclick = () => renderAuth(mode === "login" ? "signup" : "login");
   $("#a-go").onclick = async () => {
     const email = $("#a-email").value.trim(), password = $("#a-pass").value;
@@ -229,34 +271,49 @@ function renderShell() {
       </nav>
       <div style="margin:16px 8px" class="mut">
         <div style="color:var(--ink);font-weight:600;font-size:13px">${esc(profile.full_name || profile.email || user.email)}</div>
-        <span class="badge ${isPremium() ? "premium" : ""}">${planLabel()} Plan</span>
-        ${profile.plan_expiry && !isAdmin() ? `<div style="color:var(--mut);margin-top:4px">Expiry: ${fmtDate(profile.plan_expiry)}</div>` : ""}
+        <button class="badge ${badgeClass()}" data-plans title="View plans">${badgeLabel()}${isAdmin() || trialActive() ? "" : " Plan"}</button>
+        ${trialActive() && !isAdmin() ? `<div style="color:var(--mut);margin-top:4px">Trial ends: ${fmtDate(profile.trial_ends_at)}</div>`
+          : profile.plan_expiry && effectivePlan() !== "free" && !isAdmin() ? `<div style="color:var(--mut);margin-top:4px">Expiry: ${fmtDate(profile.plan_expiry)}</div>` : ""}
       </div>
       <button class="btn ghost" id="logout" style="margin:0 8px">Logout</button>
     </aside>
     <main id="main">
       <div id="topbar"><div class="row"><button id="burger">☰</button>
         <h2 id="vtitle"></h2></div>
-        <span class="badge ${isPremium() ? "premium" : ""}">${planLabel()}</span></div>
+        <button class="badge ${badgeClass()}" data-plans title="View plans">${badgeLabel()}</button></div>
       <div id="banner"></div><div id="view"></div>
     </main></div>`;
   document.querySelectorAll("#side nav button").forEach(b =>
     b.onclick = () => { view = b.dataset.v; $("#side").classList.remove("open"); renderShell(); });
   $("#burger").onclick = () => $("#side").classList.toggle("open");
   $("#logout").onclick = () => sb.auth.signOut();
+  document.querySelectorAll("[data-plans]").forEach(b => b.onclick = gotoPlans);
   render();
 }
 
 function render() {
   if (!isAdmin() && (view === "inbox" || view === "users")) view = "dashboard";
   $("#vtitle").textContent = MODULES.find(m => m[0] === view)[1];
-  $("#banner").innerHTML = !isPremium() ? `<div class="banner">
-    <b>Light Plan</b> — you can view 20 properties per day. Contact details and videos are hidden.
-    ${cache.locked ? `<b>${cache.locked} properties are locked.</b>` : ""}
-    Contact support to upgrade to Premium and unlock all properties, contacts and videos.</div>` : "";
+  const ep = effectivePlan();
+  $("#banner").innerHTML = isAdmin() || (!trialActive() && ep === "premium") ? ""
+    : trialActive() ? `<div class="banner">
+      <b>${trialLabel()}</b> — you have full Premium access (all properties, contacts,
+      videos and alerts) until ${fmtDate(profile.trial_ends_at)}.
+      <button class="btn sm" data-plans>View plans</button></div>`
+    : ep === "standard" ? `<div class="banner">
+      <b>Standard Plan</b> — you can view 100 properties per day and contact details are visible.
+      Videos are available on Premium.
+      ${cache.locked ? `<b>${cache.locked} properties are locked.</b>` : ""}
+      <button class="btn sm" data-plans>View plans</button></div>`
+    : `<div class="banner">
+      <b>Free Plan</b> — you can view 20 properties per day. Contact details and videos are hidden.
+      ${cache.locked ? `<b>${cache.locked} properties are locked.</b>` : ""}
+      Upgrade to Standard for contact details, or Premium for everything.
+      <button class="btn sm" data-plans>View plans</button></div>`;
+  document.querySelectorAll("#banner [data-plans]").forEach(b => b.onclick = gotoPlans);
   ({ dashboard: vDashboard, inventory: vInventory, inbox: vInbox, leads: vLeads,
      followups: vFollowups, matching: vMatching, deals: vDeals, dealers: vDealers,
-     commission: vCommission, reports: vReports, users: vUsers, settings: vSettings
+     commission: vCommission, reports: vReports, plans: vPlans, users: vUsers, settings: vSettings
   })[view]();
 }
 
@@ -346,8 +403,9 @@ let invFilter = { q: "", category: "", deal_type: "", status: "", maxPrice: "", 
 function mediaOf(pid) { return cache.media.filter(m => m.property_id === pid); }
 // The bucket is PRIVATE: no public URL is created. Use property_media.url
 // (external host) if present, otherwise a signed URL for storage_path
-// (resolved in loadAll, valid for 1 hour). Light users never receive video
-// rows through RLS, and signed URLs are also checked by storage policy.
+// (resolved in loadAll, valid for 1 hour). Free and Standard users never
+// receive video rows through RLS, and signed URLs are also checked by
+// storage policy.
 function mediaUrl(m) { return m.url || m._signed_url || ""; }
 async function resolveMediaUrls() {
   const paths = cache.media.filter(m => !m.url && m.storage_path).map(m => m.storage_path);
@@ -381,7 +439,9 @@ function vInventory() {
       <div><label>Size</label><input id="i-size" value="${esc(f.size)}" placeholder="240 / 10 / 1"></div>
     </div><div class="row mt"><button class="btn" id="i-go">Filter</button>
       <button class="btn ghost" id="i-csv">CSV export (${list.length})</button>
-      <span class="mut">${list.length} properties ${isPremium() ? "" : "— Light plan: 20 per day, contacts hidden"}</span></div></div>
+      <span class="mut">${list.length} properties ${effectivePlan() === "free"
+        ? "— Free plan: 20 per day, contacts hidden"
+        : effectivePlan() === "standard" ? "— Standard plan: 100 per day, videos on Premium" : ""}</span></div></div>
     ${list.length ? `<div class="grid g2">${list.map(p => propCard(p)).join("")}</div>`
                    : empty("No properties match these filters.")}`;
   $("#i-go").onclick = () => { invFilter = { q: $("#i-q").value, category: $("#i-cat").value,
@@ -402,8 +462,8 @@ function propCard(p) {
       p.facing ? p.facing + " facing" : "", p.corner ? "Corner" : ""].filter(Boolean).join(" · "))}</p>
     <div class="row spread"><span class="stat" style="font-size:20px">${fmtRs(p.price)}</span>
       <span>${p.contact ? "📞 " + esc(p.contact)
-        : isPremium() ? '<span class="mut">No contact provided</span>'
-        : '<span class="lock">🔒 Contact available on Premium</span>'}</span></div>
+        : canSeeContact() ? '<span class="mut">No contact provided</span>'
+        : '<span class="lock">🔒 Contact available on Standard</span>'}</span></div>
     ${imgs.slice(0,1).map(m => `<div class="media"><img loading="lazy" src="${esc(mediaUrl(m))}" alt=""></div>`).join("")}
     ${!isPremium() && media.some(m => m.media_type === "video")
       ? '<p class="lock">🔒 Video available on the Premium plan</p>' : ""}
@@ -435,7 +495,8 @@ function propDetail(pid) {
       ["Location",p.location],["Sector / Phase",p.sector],["Block",p.block],
       ["Size",p.size ? p.size + " " + (p.size_unit || "") : ""],["Price",fmtRs(p.price)],
       ["Facing",p.facing],["Corner",p.corner ? "Yes" : ""],
-      ["Contact",p.contact || (isPremium() ? "Not provided" : "🔒 Hidden on the Light plan")],
+      ["Contact",p.contact || (canSeeContact() ? "Not provided"
+        : "🔒 Hidden on the Free plan — contact available on Standard")],
       ["Owner",p.owner_name || ""],
       ["Source group",p.source_group || ""],["Added",fmtDate(p.created_at)]]
       .filter(([,v]) => v).map(([k,v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join("")}</table>
@@ -446,7 +507,10 @@ function propDetail(pid) {
     <div class="media">${media.map(m => m.media_type === "video"
       ? `<video controls src="${esc(mediaUrl(m))}"></video>`
       : `<img loading="lazy" src="${esc(mediaUrl(m))}" alt="">`).join("")}</div>
-    ${!isPremium() ? '<p class="lock">🔒 Videos and contact details are available on the Premium plan.</p>' : ""}
+    ${effectivePlan() === "free"
+      ? '<p class="lock">🔒 Contact details are available on Standard; videos on Premium.</p>'
+      : effectivePlan() === "standard"
+      ? '<p class="lock">🔒 Videos are available on the Premium plan.</p>' : ""}
     <div class="row mt"><button class="btn" id="d-short">${isShortlisted(pid) ? "★ Shortlisted" : "☆ Add to shortlist"}</button></div>
     </div>`;
   document.body.appendChild(wrap);
@@ -493,7 +557,7 @@ function vInbox() {
         <div><label>Status</label><select id="w-status">${STATUSES.map(s => `<option>${s}</option>`).join("")}</select></div>
         <div><label>Owner name (optional)</label><input id="w-owner_name"></div>
         <div><label>Maps URL (optional)</label><input id="w-maps_url"></div>
-        <div><label>Notes (visible on Light too — do not add contact numbers)</label><input id="w-notes"></div>
+        <div><label>Notes (visible to all plans — do not add contact numbers)</label><input id="w-notes"></div>
       </div>
       <label>Images / videos</label>
       <input id="w-files" type="file" accept="image/*,video/*" multiple>
@@ -842,7 +906,75 @@ function vReports() {
       ${table("Properties by deal type", countBy(cache.properties, "deal_type"))}
     </div>
     <p class="mut">Note: counts are based on the properties visible in your plan${
-      isPremium() ? "." : ` — ${cache.locked} properties are locked on the Light plan.`}</p>`;
+      isPremium() ? "." : ` — ${cache.locked} more properties are locked on your current plan.`}</p>`;
+}
+
+/* ================= plans ================= */
+const PLAN_CARDS = [
+  { key: "free", name: "Free", headline: "20 properties / day", features: [
+    [true, "20 properties per day"], [false, "Contact details hidden"],
+    [false, "No videos"], [false, "No property alerts"]] },
+  { key: "standard", name: "Standard", headline: "100 properties / day", features: [
+    [true, "100 properties per day"], [true, "Contact details visible"],
+    [false, "No videos"], [false, "No property alerts"]] },
+  { key: "premium", name: "Premium", headline: "All properties", features: [
+    [true, "All properties, no daily limit"], [true, "Contact details visible"],
+    [true, "Videos included"], [true, "Property alerts"]] },
+];
+function upgradeModal(planName, cont = false) {
+  const wrap = document.createElement("div"); wrap.className = "modal";
+  wrap.innerHTML = `<div class="box" style="max-width:440px">
+    <div class="row spread"><h3 style="margin:0">${cont ? "Continue with Premium" : "Upgrade to " + esc(planName)}</h3>
+    <button class="btn ghost sm" data-x>✕</button></div>
+    <p>Contact support to ${cont ? "continue with Premium after your trial"
+      : "upgrade to the " + esc(planName) + " plan"}.</p>
+    <p class="mut">Payment is handled manually — once your payment is confirmed,
+    support will activate the plan on this account.</p>
+    <div class="row mt"><button class="btn" data-x>OK</button></div></div>`;
+  document.body.appendChild(wrap);
+  wrap.querySelectorAll("[data-x]").forEach(b => b.onclick = () => wrap.remove());
+}
+function vPlans() {
+  const ep = effectivePlan(), trial = trialActive() && !isAdmin();
+  const upgradeBtn = c => {
+    if (isAdmin()) return "";
+    if (trial) return c.key === "premium"
+      ? `<button class="btn" style="width:100%" data-upgrade="Premium" data-continue="1">Continue with Premium</button>` : "";
+    if (ep === "free" && c.key !== "free")
+      return `<button class="btn" style="width:100%" data-upgrade="${c.name}">Upgrade to ${c.name}</button>`;
+    if (ep === "standard" && c.key === "premium")
+      return `<button class="btn" style="width:100%" data-upgrade="Premium">Upgrade to Premium</button>`;
+    return "";
+  };
+  $("#view").innerHTML = `
+    <div class="card"><h3>${isAdmin() ? "Subscription plans"
+      : trial ? `${trialLabel()} — Premium trial`
+      : `Your current plan: ${planLabel()}`}</h3>
+      <p class="mut" style="margin:0">${isAdmin()
+        ? "As Master Admin you have full access to everything. Assign Free, Standard or Premium to users from User Management — saving a plan sets its daily limit automatically and clears any trial."
+        : trial
+        ? `You have full Premium access until ${fmtDate(profile.trial_ends_at)}. After the trial ends your account returns to the Free plan unless you continue with Premium.`
+        : "Compare the plans below. Upgrades are activated by support after manual payment confirmation."}</p>
+      ${isAdmin() ? `<div class="row mt"><button class="btn" id="plans-users">Open User Management</button></div>` : ""}
+    </div>
+    <div class="grid g3">${PLAN_CARDS.map(c => {
+      const current = !isAdmin() && ep === c.key;
+      return `<div class="card plancard ${current ? "current" : ""}">
+        <div class="row spread"><h3 style="margin:0">${c.name}</h3>
+          ${current ? `<span class="badge ${c.key === "premium" ? "premium" : "ok"}">Current plan</span>` : ""}</div>
+        <div class="stat" style="margin-top:10px">${c.headline}</div>
+        ${trial && c.key === "premium"
+          ? `<p class="mut" style="margin:6px 0 0"><span class="badge premium">${trialLabel()}</span>
+             Trial ends ${fmtDate(profile.trial_ends_at)}</p>` : ""}
+        <ul>${c.features.map(([ok, text]) =>
+          `<li class="${ok ? "" : "off"}">${ok ? "✓" : "✕"} ${text}</li>`).join("")}</ul>
+        ${upgradeBtn(c)}
+      </div>`; }).join("")}
+    </div>`;
+  document.querySelectorAll("[data-upgrade]").forEach(b => b.onclick = () =>
+    upgradeModal(b.dataset.upgrade, !!b.dataset.continue));
+  const um = $("#plans-users");
+  if (um) um.onclick = () => { view = "users"; renderShell(); };
 }
 
 /* ================= users (admin) & settings ================= */
@@ -850,28 +982,45 @@ function vUsers() {
   if (!isAdmin()) { view = "dashboard"; render(); return; }
   $("#view").innerHTML = `<div class="card" style="overflow:auto"><table>
     <tr><th>User</th><th>Role</th><th>Plan</th><th>Expiry</th><th>Plan assign</th></tr>
-    ${cache.profiles.map(p => `<tr><td><b>${esc(p.full_name || "")}</b><br>
+    ${cache.profiles.map(p => { const stored = normalizePlan(p); return `<tr><td><b>${esc(p.full_name || "")}</b><br>
         <span class="mut">${esc(p.email || p.id)}</span></td>
       <td>${esc(p.role || "")}</td>
-      <td><span class="badge ${p.plan === "premium" ? "premium" : ""}">${esc(p.plan || "light")}</span></td>
-      <td>${fmtDate(p.plan_expiry)}</td>
+      <td><span class="badge ${stored === "premium" ? "premium" : stored === "standard" ? "" : "cold"}">${storedPlanLabel(p)}</span>
+        ${trialActive(p) ? `<br><span class="badge premium" style="margin-top:4px">${trialLabel(p)}</span>` : ""}</td>
+      <td>${fmtDate(p.plan_expiry)}${p.trial_ends_at
+        ? `<br><span class="mut">Trial ends: ${fmtDate(p.trial_ends_at)}</span>` : ""}</td>
       <td>${p.id === user.id ? '<span class="mut">(you)</span>' : `<div class="row">
-        <select id="plan-${p.id}" style="width:auto"><option value="light" ${p.plan !== "premium" ? "selected" : ""}>Light</option>
-          <option value="premium" ${p.plan === "premium" ? "selected" : ""}>Premium</option></select>
-        <input id="exp-${p.id}" type="date" style="width:auto"
+        <select id="plan-${p.id}" style="width:auto">
+          <option value="free" ${stored === "free" ? "selected" : ""}>Free</option>
+          <option value="standard" ${stored === "standard" ? "selected" : ""}>Standard</option>
+          <option value="premium" ${stored === "premium" ? "selected" : ""}>Premium</option></select>
+        <input id="exp-${p.id}" type="date" style="width:auto" title="Plan expiry (Standard / Premium)"
           value="${p.plan_expiry ? p.plan_expiry.slice(0,10) : ""}">
-        <input id="lim-${p.id}" type="number" min="0" title="Daily limit (Light)"
-          style="width:72px" value="${p.daily_limit ?? 20}">
-        <button class="btn sm" data-assign="${p.id}">Save</button></div>`}</td></tr>`).join("")}
+        <button class="btn sm" data-assign="${p.id}">Save</button></div>`}</td></tr>`; }).join("")}
     </table></div>
-    <p class="mut">Light = 20 properties per day, contacts hidden, no videos. Premium = everything.
-    When a plan expires, the user returns to Light (enforced by database gating).</p>`;
+    <p class="mut">Free = 20 properties per day, contacts hidden, no videos. Standard = 100 per day,
+    contacts visible, no videos. Premium = all properties, contacts, videos and alerts.
+    Saving a plan sets the daily limit automatically (20 / 100 / unlimited), clears any trial,
+    and Free has no expiry. When a Standard or Premium plan expires, the user returns to Free
+    (enforced by database gating).</p>`;
   document.querySelectorAll("[data-assign]").forEach(b => b.onclick = async () => {
     const id = b.dataset.assign;
-    const r = await sb.from("profiles").update({
-      plan: $("#plan-" + id).value,
-      plan_expiry: $("#exp-" + id).value || null,
-      daily_limit: Number($("#lim-" + id).value) || 0 }).eq("id", id);
+    const plan = $("#plan-" + id).value;
+    const payload = { plan,
+      plan_expiry: plan === "free" ? null : ($("#exp-" + id).value || null),
+      daily_limit: PLAN_LIMITS[plan], trial_ends_at: null };
+    let r = await sb.from("profiles").update(payload).eq("id", id);
+    // Pre-migration safety: if trial_ends_at does not exist yet, retry
+    // without it; if the old check constraint rejects 'free', store the
+    // old value 'light' (displayed and treated as Free everywhere).
+    if (r.error && /trial_ends_at/.test(r.error.message || "")) {
+      delete payload.trial_ends_at;
+      r = await sb.from("profiles").update(payload).eq("id", id);
+    }
+    if (r.error && plan === "free") {
+      payload.plan = "light";
+      r = await sb.from("profiles").update(payload).eq("id", id);
+    }
     if (r.error) return fail(r.error);
     toast("Plan assigned successfully"); refresh();
   });
@@ -884,9 +1033,12 @@ function vSettings() {
         <label>Full name</label><input id="s-name" value="${esc(profile.full_name || "")}">
         <label>Email</label><input value="${esc(profile.email || user.email)}" disabled>
         <p class="mut">Role: <b>${esc(profile.role || "")}</b> · Plan:
-          <span class="badge ${isPremium() ? "premium" : ""}">${planLabel()}</span>
-          ${profile.plan_expiry ? " · Expiry: " + fmtDate(profile.plan_expiry) : ""}</p>
-        <button class="btn" id="s-save">Save profile</button></div>
+          <button class="badge ${badgeClass()}" data-plans title="View plans">${badgeLabel()}</button>
+          ${trialActive() && !isAdmin() ? " · Trial ends: " + fmtDate(profile.trial_ends_at)
+            : profile.plan_expiry && effectivePlan() !== "free" && !isAdmin()
+            ? " · Expiry: " + fmtDate(profile.plan_expiry) : ""}</p>
+        <div class="row"><button class="btn" id="s-save">Save profile</button>
+        <button class="btn ghost" id="s-plans">View plans</button></div></div>
       <div class="card"><h3>Matching weights</h3>
         ${[["location","Location"],["size","Size"],["budget","Budget"],["features","Features"]]
           .map(([k, l]) => `<label>${l} weight</label>
@@ -898,6 +1050,7 @@ function vSettings() {
         <p class="mut">Scores are calculated from 0–100 using these weights (the total is normalized).</p>
         <button class="btn" id="s-wsave">Save weights</button></div>
     </div>`;
+  $("#s-plans").onclick = gotoPlans;
   $("#s-save").onclick = async () => {
     const r = await sb.from("profiles").update({ full_name: $("#s-name").value.trim() })
       .eq("id", user.id).select().single();
