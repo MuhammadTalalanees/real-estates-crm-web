@@ -20,12 +20,21 @@ export function parseMessage(text) {
     ["Commercial Plots", /commercial\s+plot/],
     ["Residential Plots", /\b(plot|residential\s+plot)\b/],
     ["Houses", /\b(house|home|bungalow|villa|portion)\b/],
-    ["Apartments / Flats", /\b(flat|apartment)\b/],
+    ["Apartments / Flats", /\b(flat|apartment|penthouse)\b/],
     ["Commercial Shops", /\b(shop|showroom)\b/],
     ["Offices", /\boffice\b/],
     ["Industrial Properties", /\b(factory|warehouse|industrial|godown)\b/],
   ];
-  for (const [c, r] of catMap) if (r.test(t)) { out.category = c; break; }
+  // Earliest clear category word wins, so "120 sq yard plot ... house
+  // nearby" stays a plot and "house for sale, plot rate par" stays a house.
+  let bestCat = null;
+  for (const [c, r] of catMap) {
+    const mm = t.match(r);
+    if (mm && (bestCat === null || mm.index < bestCat.index ||
+        (mm.index === bestCat.index && c === "Commercial Plots")))
+      bestCat = { c, index: mm.index };
+  }
+  if (bestCat) out.category = bestCat.c;
 
   if (/\b(for rent|rent|kiraya|kiraye|kiraaye)\b/.test(t)) out.dealType = "Rent";
   else if (/\b(for sale|sale|urgent sale|bechna|for purchase)\b/.test(t)) out.dealType = "Sale";
@@ -46,11 +55,19 @@ export function parseMessage(text) {
   ];
   for (const [r, unit] of sizeMap) { m = t.match(r); if (m) { out.size = m[1]; out.sizeUnit = unit; break; } }
 
-  m = t.match(/(?:demand|price|asking|rent|kiraya)?\s*[:\-]?\s*(?:rs\.?|pkr)?\s*(\d+(?:\.\d+)?)\s*(crore|cr|karor)/);
+  m = t.match(/(?:demand|price|asking|rent|kiraya|kiraye)?\s*[:\-]?\s*(?:rs\.?|pkr)?\s*(\d+(?:\.\d+)?)\s*(crore|cr|karor)/);
   if (m) out.price = Math.round(parseFloat(m[1]) * 1e7);
-  else if (m = t.match(/(?:demand|price|asking|rent|kiraya)?\s*[:\-]?\s*(?:rs\.?|pkr)?\s*(\d+(?:\.\d+)?)\s*(lakh|lac)/))
+  else if (m = t.match(/(?:demand|price|asking|rent|kiraya|kiraye)?\s*[:\-]?\s*(?:rs\.?|pkr)?\s*(\d+(?:\.\d+)?)\s*(lakh|lac)/))
     out.price = Math.round(parseFloat(m[1]) * 1e5);
-  else if (m = t.match(/(?:demand|price|asking)\s*[:\-]?\s*(?:rs\.?|pkr)?\s*([\d,]{6,})/))
+  else if (m = t.match(/(?:demand|price|asking|rent|kiraya|kiraye)\s*[:\-]?\s*(?:rs\.?|pkr)?\s*(\d+(?:\.\d+)?)\s*(hazar|hazaar|thousand|k)\b/))
+    out.price = Math.round(parseFloat(m[1]) * 1e3);
+  else if (m = t.match(/(\d+(?:\.\d+)?)\s*(hazar|hazaar)\b/))
+    out.price = Math.round(parseFloat(m[1]) * 1e3);
+  else if (m = t.match(/(?:demand|price|asking|rent|kiraya|kiraye)\s*[:\-]?\s*(?:rs\.?|pkr)?\s*([\d,]{4,})/))
+    out.price = parseInt(m[1].replace(/,/g, ""), 10);
+  else if (m = t.match(/([\d,]{4,})\s*(?:rs\.?|pkr)?\s*(?:per month|monthly|rent|kiraya)\b/))
+    out.price = parseInt(m[1].replace(/,/g, ""), 10);
+  else if (m = t.match(/(?:rs\.?|pkr)\s*([\d,]{4,})/))
     out.price = parseInt(m[1].replace(/,/g, ""), 10);
 
   m = (text || "").match(/(?:\+92|0)3\d{2}[- ]?\d{7}/);
@@ -75,19 +92,75 @@ export function parseMessage(text) {
   return { parsed: out, confidence };
 }
 
-// Dedupe key: SHA-256 hex of normalized text + group + sender.
-// Browser: Web Crypto (async). Node 18+: globalThis.crypto.subtle is available.
-// Normalization matches parser.ts exactly so fingerprints align.
-export async function fingerprint(message, sourceGroup, sender) {
+// ---- Duplicate detection by PROPERTY identity, not message wording ----
+// The same plot reposted with different wording/title must not duplicate.
+// Identity: normalized location + sector/block + size + unit + category +
+// deal type, confirmed by contact and/or price compatibility.
+const LOC_ALIASES = { "bahria town karachi": "bahria town",
+  "dha karachi": "dha", "clifton karachi": "clifton",
+  "tariq road karachi": "tariq road" };
+export function normLocation(v) {
+  const n = (v || "").toLowerCase().replace(/\s+/g, " ").trim();
+  return LOC_ALIASES[n] || n;
+}
+export function normContact(v) {
+  let d = (v || "").replace(/\D/g, "");
+  if (d.startsWith("92")) d = "0" + d.slice(2);
+  return d;
+}
+const normText = v => (v || "").toLowerCase().replace(/\s+/g, " ").trim();
+const compat = (a, b) => !a || !b || a === b;
+
+export function hasIdentity(p) {
+  return !!(p && normLocation(p.location) && Number(p.size) && p.category);
+}
+
+// a, b: {location, sector, block, size, sizeUnit, category, dealType, price, contact}
+export function isSameProperty(a, b) {
+  if (!hasIdentity(a) || !hasIdentity(b)) return false;
+  if (normLocation(a.location) !== normLocation(b.location)) return false;
+  if (Number(a.size) !== Number(b.size)) return false;
+  if (!compat(normText(a.sizeUnit), normText(b.sizeUnit))) return false;
+  if (normText(a.category) !== normText(b.category)) return false;
+  if (!compat(normText(a.dealType), normText(b.dealType))) return false;
+  if (!compat(normText(a.sector), normText(b.sector))) return false;
+  if (!compat(normText(a.block), normText(b.block))) return false;
+  const ca = normContact(a.contact), cb = normContact(b.contact);
+  if (ca && cb) return ca === cb;
+  const pa = a.price ? Number(a.price) : null, pb = b.price ? Number(b.price) : null;
+  if (pa && pb && pa === pb) return true;
+  if (!pa || !pb) return true;
+  // Price changed and no contact to confirm: same only when sector/block
+  // match exactly, otherwise it may be a different property.
+  const sectorMatch = normText(a.sector) && normText(a.sector) === normText(b.sector);
+  const blockMatch = normText(a.block) && normText(a.block) === normText(b.block);
+  return !!(sectorMatch || blockMatch);
+}
+
+export function propertyKey(p) {
+  return [normLocation(p.location), normText(p.sector), normText(p.block),
+    Number(p.size) || "", normText(p.sizeUnit), normText(p.category),
+    normContact(p.contact) || (p.price ? Number(p.price) : "")]
+    .join("|");
+}
+
+async function sha256(text) {
+  const buf = await globalThis.crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+// Fingerprint stored on the row: property identity when we have it,
+// otherwise the exact-message hash (old behaviour for vague messages).
+export async function fingerprint(message, sourceGroup, sender, parsed) {
+  if (hasIdentity(parsed)) return sha256("prop|" + propertyKey(parsed));
   const norm = (message || "").toLowerCase().replace(/\s+/g, " ").trim()
     + "|" + (sourceGroup || "").toLowerCase().trim()
     + "|" + (sender || "").toLowerCase().trim();
-  const buf = await globalThis.crypto.subtle.digest(
-    "SHA-256", new TextEncoder().encode(norm));
-  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+  return sha256(norm);
 }
 
 // Also attach to window for non-module usage (browser only).
 if (typeof window !== "undefined") {
-  window.RealEstateParser = { parseMessage, fingerprint };
+  window.RealEstateParser = { parseMessage, fingerprint, isSameProperty, hasIdentity };
 }

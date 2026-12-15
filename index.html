@@ -55,7 +55,7 @@ padding:9px 10px;border-radius:8px;font-size:14px}#side nav button:hover{backgro
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
 <script type="module">
-import { parseMessage, fingerprint } from "./parser.js";
+import { parseMessage, fingerprint, isSameProperty, hasIdentity } from "./parser.js";
 
 /* ================= state & helpers ================= */
 const $ = s => document.querySelector(s);
@@ -471,16 +471,42 @@ async function saveInboxProperty() {
   const msg = $("#w-msg").value, group = $("#w-group").value.trim(), sender = $("#w-sender").value.trim();
   $("#w-err").textContent = "Saving…";
   try {
-    const fp = await fingerprint(msg, group, sender);
-    const dup = await sb.from("properties").select("id,title,price").eq("fingerprint", fp).maybeSingle();
-    if (dup.data) {
-      const price = g("price") ? Number(g("price")) : null;
-      if (price && price !== dup.data.price &&
-          confirm(`This property already exists: "${dup.data.title || ""}" (${fmtRs(dup.data.price)}).\n` +
-                  `Update the price to ${fmtRs(price)}?`)) {
-        const u = await sb.from("properties").update({ price }).eq("id", dup.data.id);
+    const candidate = { location: g("location"), sector: g("sector"), block: g("block"),
+      size: g("size") ? Number(g("size")) : null, sizeUnit: g("sizeUnit"),
+      category: g("category"), dealType: g("dealType"),
+      price: g("price") ? Number(g("price")) : null, contact: g("contact") };
+    const fp = await fingerprint(msg, group, sender, candidate);
+    // Duplicate check by property identity (location+size+category+
+    // contact/price), so reworded reposts of the same property match too.
+    let dupRow = null;
+    if (hasIdentity(candidate)) {
+      const q = await sb.from("properties")
+        .select("id,title,price,contact,location,sector,block,size,size_unit,category,deal_type")
+        .eq("size", candidate.size).eq("category", candidate.category);
+      if (q.error) throw q.error;
+      dupRow = (q.data || []).map(r => ({ ...r, sizeUnit: r.size_unit, dealType: r.deal_type }))
+        .find(r => isSameProperty(candidate, r)) || null;
+    }
+    if (!dupRow) {
+      const dup = await sb.from("properties").select("id,title,price,contact,sector,block")
+        .eq("fingerprint", fp).maybeSingle();
+      dupRow = dup.data || null;
+    }
+    if (dupRow) {
+      const price = candidate.price;
+      const patch = {};
+      if (!dupRow.contact && candidate.contact) patch.contact = candidate.contact;
+      if (!dupRow.sector && candidate.sector) patch.sector = candidate.sector;
+      if (!dupRow.block && candidate.block) patch.block = candidate.block;
+      if (!dupRow.price && price) patch.price = price;
+      if (price && dupRow.price && price !== dupRow.price &&
+          confirm(`This property already exists: "${dupRow.title || ""}" (${fmtRs(dupRow.price)}).\n` +
+                  `Update the price to ${fmtRs(price)}?`)) patch.price = price;
+      if (Object.keys(patch).length) {
+        const u = await sb.from("properties").update(patch).eq("id", dupRow.id);
         if (u.error) throw u.error;
-        toast("Duplicate found — price updated"); return refresh();
+        toast(patch.price ? "Duplicate found — existing property updated" : "Duplicate found — details completed");
+        return refresh();
       }
       $("#w-err").textContent = "This property is already in the inventory — nothing was saved.";
       return;

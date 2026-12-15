@@ -1,6 +1,6 @@
 // Parser tests — chalao: node test-parser.mjs
 // Rule verify hota hai: jo mention ho wahi bhare, jo na ho EMPTY, kuch invent na ho.
-import { parseMessage, fingerprint } from "./parser.js";
+import { parseMessage, fingerprint, isSameProperty } from "./parser.js";
 
 let pass = 0, fail = 0;
 function check(name, cond, detail) {
@@ -78,6 +78,60 @@ function check(name, cond, detail) {
   check("fingerprint: same msg same hash (case/spacing ignore)", fp1 === fp2, { fp1, fp2 });
   check("fingerprint: different msg different hash", fp1 !== fp3, { fp1, fp3 });
   check("fingerprint: sha256 hex 64 chars", /^[0-9a-f]{64}$/.test(fp1), fp1);
+}
+
+
+// 6) Talal ke 3 testing messages
+{
+  const a = parseMessage("250 sq yard residential plot for sale\nBahria Town Karachi Precinct 10\nDemand 1.5 crore\nContact 0300-1234567").parsed;
+  check("test1: plot category", a.category === "Residential Plots", a);
+  check("test1: price 1.5cr", a.price === 15000000, a);
+  const b = parseMessage("120 sq yard plot available\nNorth Nazimabad Block H\nDemand 85 lakh").parsed;
+  check("test2: PLOT not house", b.category === "Residential Plots", b);
+  check("test2: price 85 lakh", b.price === 8500000, b);
+  check("test2: contact EMPTY", b.contact === "", b);
+  const c = parseMessage("3 bed apartment for rent\nGulshan-e-Iqbal Block 13\nRent 60,000 per month\nContact 0321-9876543").parsed;
+  check("test3: flat category", c.category === "Apartments / Flats", c);
+  check("test3: RENT price 60000", c.price === 60000, c);
+  check("test3: dealType Rent", c.dealType === "Rent", c);
+}
+// 7) Rent price variants
+for (const [msg, want] of [
+  ["Flat for rent Gulshan-e-Iqbal, rent 60k", 60000],
+  ["Flat kiraye par hai, kiraya 60 hazar", 60000],
+  ["House for rent North Nazimabad, kiraya 45000", 45000],
+  ["Shop for rent Tariq Road, Rs 75,000 per month", 75000],
+  ["Apartment rent par, 55,000 rent", 55000],
+]) {
+  const p = parseMessage(msg).parsed;
+  check("rent variant: " + msg.slice(0, 32), p.price === want, p);
+}
+// 8) Category: earliest clear word wins
+{
+  const a = parseMessage("120 sq yard plot for sale North Nazimabad, samne house bhi hai, demand 85 lakh").parsed;
+  check("cat: plot before house = plot", a.category === "Residential Plots", a);
+  const b = parseMessage("House for sale North Nazimabad 120 sq yard, plot rate par, demand 2 crore").parsed;
+  check("cat: house before plot = house", b.category === "Houses", b);
+  const c = parseMessage("Commercial plot for sale Scheme 33, 200 sq yard, demand 3 crore").parsed;
+  check("cat: commercial plot", c.category === "Commercial Plots", c);
+}
+// 9) DUPLICATE: same property, different wording/title = same
+{
+  const a = parseMessage("250 sq yard residential plot for sale, Bahria Town Karachi Precinct 10, demand 1.5 crore, contact 0300-1234567").parsed;
+  const b = parseMessage("Plot for sale in Bahria Town, Precinct 10, 250 sq yd corner, demand 1.45 crore. Rabta: 03001234567").parsed;
+  check("dup: reworded + price change = SAME", isSameProperty(a, b), { a, b });
+  const c = parseMessage("Bahria Town Karachi 250 sq yard plot available, Precinct 10, demand 1.5 crore").parsed;
+  check("dup: no contact, same price = SAME", isSameProperty(a, c), { a, c });
+  const d = parseMessage("250 sq yard plot Bahria Town Karachi Precinct 27, demand 1.6 crore, contact 0333-1112223").parsed;
+  check("dup: diff precinct+contact = DIFFERENT", !isSameProperty(a, d), { a, d });
+  const e = parseMessage("500 sq yard plot Bahria Town Karachi Precinct 10, demand 3 crore, contact 0300-1234567").parsed;
+  check("dup: diff size = DIFFERENT", !isSameProperty(a, e), { a, e });
+  const f = parseMessage("250 sq yard house for sale Bahria Town Karachi Precinct 10, demand 4 crore, contact 0300-1234567").parsed;
+  check("dup: house vs plot = DIFFERENT", !isSameProperty(a, f), { a, f });
+  const fpA = await fingerprint("msg one wording", "G1", "Ali", a);
+  const fpB = await fingerprint("bilkul alag wording", "G2", "Ahmed",
+    parseMessage("250 sq yard residential plot, Bahria Town Karachi Precinct 10, demand 1.5 crore, contact 0300-1234567").parsed);
+  check("dup: property fingerprint wording-independent", fpA === fpB, { fpA, fpB });
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
