@@ -1,7 +1,7 @@
 // WhatsApp property message parser — JS port of ../app/src/parser.ts
-// Talal ka rule: jo mention ho wahi bharo, jo mention na ho EMPTY.
-// Kuch invent nahi hota.
-// Browser (ES module import) aur Node (test-parser.mjs) dono use karte hain.
+// Rule: fill only what is mentioned; anything not mentioned stays EMPTY.
+// Nothing is invented. Messages may be in English or Roman Urdu.
+// Used by both the browser (ES module import) and Node (test-parser.mjs).
 
 const AREAS = ["Bahria Town Karachi", "Bahria Town", "DHA Karachi", "DHA",
   "Clifton Karachi", "Clifton", "Gulshan-e-Iqbal", "North Nazimabad",
@@ -76,8 +76,8 @@ export function parseMessage(text) {
 }
 
 // Dedupe key: SHA-256 hex of normalized text + group + sender.
-// Browser: Web Crypto (async). Node 18+: globalThis.crypto.subtle bhi available hai.
-// Normalization bilkul parser.ts jaisi hai taake fingerprint match kare.
+// Browser: Web Crypto (async). Node 18+: globalThis.crypto.subtle is available.
+// Normalization matches parser.ts exactly so fingerprints align.
 export async function fingerprint(message, sourceGroup, sender) {
   const norm = (message || "").toLowerCase().replace(/\s+/g, " ").trim()
     + "|" + (sourceGroup || "").toLowerCase().trim()
@@ -87,7 +87,7 @@ export async function fingerprint(message, sourceGroup, sender) {
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
-// Non-module usage ke liye window par bhi attach (browser only).
+// Also attach to window for non-module usage (browser only).
 if (typeof window !== "undefined") {
   window.RealEstateParser = { parseMessage, fingerprint };
 }

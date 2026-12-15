@@ -9,12 +9,15 @@
 --line:#dbe4ef;--ok:#15803d;--warn:#b45309;--bad:#b91c1c;--gold:#b8860b}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
 a{color:var(--blue)}button{cursor:pointer;font:inherit}
-.btn{background:var(--blue);color:#fff;border:0;border-radius:8px;padding:8px 14px;font-weight:600}
-.btn:hover{background:var(--blue2)}.btn.ghost{background:#fff;color:var(--blue);border:1px solid var(--blue)}
-.btn.danger{background:#fff;color:var(--bad);border:1px solid var(--bad)}.btn.sm{padding:4px 10px;font-size:13px}
-input,select,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
-label{font-size:13px;color:var(--mut);display:block;margin:8px 0 3px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.btn{background:var(--blue);color:#fff;border:1px solid var(--blue);border-radius:9px;padding:9px 16px;font-weight:600;transition:background .15s,box-shadow .15s}
+.btn:hover{background:var(--blue2);box-shadow:0 2px 8px rgba(21,101,192,.25)}.btn.ghost{background:#fff;color:var(--blue);border:1px solid var(--blue)}
+.btn.ghost:hover{background:#eef4fc}.btn.danger{background:#fff;color:var(--bad);border:1px solid var(--bad)}
+.btn.danger:hover{background:#fef2f2;box-shadow:none}.btn.sm{padding:5px 11px;font-size:13px}
+input,select,textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;font:inherit;background:#fff;color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:2px solid #bcd6f7;border-color:var(--blue)}
+label{font-size:13px;font-weight:600;color:var(--mut);display:block;margin:10px 0 4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px;box-shadow:0 1px 3px rgba(13,43,82,.05)}
+.card h3{margin:0 0 12px;font-size:16px}
 .grid{display:grid;gap:14px}.g4{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
 .g2{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}.g3{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
 .stat{font-size:30px;font-weight:800;color:var(--blue2)}.mut{color:var(--mut);font-size:13px}
@@ -94,11 +97,11 @@ async function boot() {
   if (!window.SUPABASE_URL || !window.SUPABASE_ANON_KEY) {
     $("#app").innerHTML = `<div class="authwrap"><div class="card">
       <h2>Setup required</h2>
-      <p>App abhi Supabase se connected nahi hai.</p>
-      <p class="mut">File <b>config.js</b> kholo aur us mein Supabase <b>Project URL</b> aur
-      <b>publishable anon key</b> dalo (Supabase Dashboard &rarr; Project Settings &rarr; API).
-      Sirf anon key — <b>service_role key kabhi nahi</b>. Phir page refresh karo.</p>
-      <p class="mut">Misal ke liye <b>config.example.js</b> dekho.</p></div></div>`;
+      <p>This app is not connected to Supabase yet.</p>
+      <p class="mut">Open <b>config.js</b> and add the Supabase <b>Project URL</b> and
+      <b>publishable anon key</b> (Supabase Dashboard &rarr; Project Settings &rarr; API).
+      Use the anon key only — <b>never the service_role key</b>. Then refresh this page.</p>
+      <p class="mut">See <b>config.example.js</b> for an example.</p></div></div>`;
     return;
   }
   sb = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
@@ -117,14 +120,14 @@ async function start() {
   if (error) return fail(error);
   profile = data;
   if (!profile) {
-    // Signup trigger profile na banaye to khud banane ki koshish (RLS allow kare to)
+    // If the signup trigger did not create a profile, try creating one (if RLS allows)
     const ins = await sb.from("profiles")
       .insert({ id: user.id, email: user.email, role: "subscriber", plan: "light" })
       .select().single();
     if (ins.error) {
       $("#app").innerHTML = `<div class="authwrap"><div class="card"><h2>Account pending</h2>
-        <p class="mut">Login ho gaya lekin profile nahi mili. Master admin se rabta karo
-        taake wo aapka account activate / plan assign kare.</p>
+        <p class="mut">You are signed in, but no profile was found. Please contact the
+        master admin to activate your account and assign a plan.</p>
         <button class="btn" onclick="location.reload()">Refresh</button>
         <button class="btn ghost" id="lo">Logout</button></div></div>`;
       $("#lo").onclick = () => sb.auth.signOut();
@@ -159,30 +162,31 @@ const refresh = async () => { await loadAll(); render(); };
 
 /* ================= auth ================= */
 function renderAuth(mode = "login") {
-  $("#app").innerHTML = `<div class="authwrap"><div class="card">
-    <h2 style="margin-top:0">Real Estate CRM</h2>
-    <p class="mut">Shared master inventory — login karke properties, leads aur deals manage karo.</p>
-    <label>Full name (signup par)</label><input id="a-name" autocomplete="name">
-    <label>Email</label><input id="a-email" type="email" autocomplete="email">
-    <label>Password</label><input id="a-pass" type="password" autocomplete="current-password">
+  $("#app").innerHTML = `<div class="authwrap"><div class="card" style="padding:28px">
+    <h2 style="margin:0 0 6px;font-size:26px;color:var(--blue2)">Real Estate CRM</h2>
+    <p class="mut" style="margin-top:0">Shared master inventory. Sign in to manage
+    properties, leads and deals.</p>
+    ${mode === "signup" ? '<label>Full name</label><input id="a-name" autocomplete="name" placeholder="Your full name">' : ""}
+    <label>Email</label><input id="a-email" type="email" autocomplete="email" placeholder="you@example.com">
+    <label>Password</label><input id="a-pass" type="password" autocomplete="${mode === "login" ? "current-password" : "new-password"}" placeholder="Your password">
     <p class="err" id="a-err"></p>
     <div class="row mt">
-      <button class="btn" id="a-go">${mode === "login" ? "Login" : "Sign up"}</button>
-      <button class="btn ghost" id="a-swap">${mode === "login" ? "Naya account banao" : "Login par jao"}</button>
+      <button class="btn" id="a-go" style="flex:1">${mode === "login" ? "Sign in" : "Create account"}</button>
+      <button class="btn ghost" id="a-swap" style="flex:1">${mode === "login" ? "Create an account" : "Back to sign in"}</button>
     </div>
-    <p class="mut mt">Light plan: roz 20 properties, contact hidden, videos nahi.
-    Premium: sab kuch unlocked.</p></div></div>`;
+    <p class="mut mt"><b>Light plan:</b> 20 properties per day, contact details hidden, no videos.<br>
+    <b>Premium plan:</b> everything unlocked.</p></div></div>`;
   $("#a-swap").onclick = () => renderAuth(mode === "login" ? "signup" : "login");
   $("#a-go").onclick = async () => {
     const email = $("#a-email").value.trim(), password = $("#a-pass").value;
-    const name = $("#a-name").value.trim();
+    const name = $("#a-name") ? $("#a-name").value.trim() : "";
     $("#a-err").textContent = "";
     const res = mode === "login"
       ? await sb.auth.signInWithPassword({ email, password })
       : await sb.auth.signUp({ email, password, options: { data: { full_name: name } } });
     if (res.error) { $("#a-err").textContent = res.error.message; return; }
     if (mode === "signup" && !res.data.session)
-      $("#a-err").innerHTML = `<span class="okmsg">Account ban gaya — email confirm karke login karo.</span>`;
+      $("#a-err").innerHTML = `<span class="okmsg">Account created. Please confirm your email, then sign in.</span>`;
   };
 }
 
@@ -217,9 +221,9 @@ function renderShell() {
 function render() {
   $("#vtitle").textContent = MODULES.find(m => m[0] === view)[1];
   $("#banner").innerHTML = !isPremium() ? `<div class="banner">
-    <b>Light Plan</b> — aapko roz ki 20 properties milti hain, contact hidden hai aur videos nahi.
-    ${cache.locked ? `<b>${cache.locked} properties locked hain.</b>` : ""}
-    Premium upgrade ke liye master admin se rabta karo — sab properties, contact aur videos unlocked.</div>` : "";
+    <b>Light Plan</b> — you can view 20 properties per day. Contact details and videos are hidden.
+    ${cache.locked ? `<b>${cache.locked} properties are locked.</b>` : ""}
+    Contact the master admin to upgrade to Premium and unlock all properties, contacts and videos.</div>` : "";
   ({ dashboard: vDashboard, inventory: vInventory, inbox: vInbox, leads: vLeads,
      followups: vFollowups, matching: vMatching, deals: vDeals, dealers: vDealers,
      commission: vCommission, reports: vReports, users: vUsers, settings: vSettings
@@ -247,7 +251,7 @@ function modal(title, fields, onSave, saveLabel = "Save") {
     const vals = {};
     fields.forEach(f => { const v = wrap.querySelector("#f-" + f.k).value.trim();
       vals[f.k] = v === "" ? null : (f.type === "number" ? Number(v) : v); });
-    try { await onSave(vals); wrap.remove(); await refresh(); toast("Save ho gaya"); }
+    try { await onSave(vals); wrap.remove(); await refresh(); toast("Saved successfully"); }
     catch (e) { $("#m-err").textContent = e.message || e; }
   };
 }
@@ -257,10 +261,10 @@ async function crudSave(table, id, vals) {
   if (r.error) throw r.error;
 }
 async function crudDelete(table, id) {
-  if (!confirm("Delete kar dun?")) return;
+  if (!confirm("Are you sure you want to delete this?")) return;
   const r = await sb.from(table).delete().eq("id", id);
   if (r.error) return fail(r.error);
-  toast("Delete ho gaya"); refresh();
+  toast("Deleted successfully"); refresh();
 }
 const isDone = f => String(f.status || "").toLowerCase() === "done";
 const empty = msg => `<div class="card mut">${msg}</div>`;
@@ -272,9 +276,9 @@ function vDashboard() {
   const hot = cache.leads.filter(l => (l.priority || "").toLowerCase() === "hot");
   $("#view").innerHTML = `
     <div class="grid g4">
-      ${[["Properties (aapke plan mein)", cache.properties.length],
+      ${[["Properties in your plan", cache.properties.length],
          ["Locked properties", isPremium() ? 0 : cache.locked],
-         ["Mere leads", cache.leads.length + (hot.length ? ` (${hot.length} hot)` : "")],
+         ["My leads", cache.leads.length + (hot.length ? ` (${hot.length} hot)` : "")],
          ["Open deals", openDeals.length],
          ["Overdue follow-ups", overdue.length],
          ["Shortlisted", cache.shortlist.length],
@@ -288,15 +292,15 @@ function vDashboard() {
         `<div class="row spread" style="padding:6px 0;border-bottom:1px solid var(--line)">
           <span>${esc(p.title || p.location || "Property")}<br>
           <span class="mut">${esc([p.category, p.deal_type, p.status].filter(Boolean).join(" · "))}</span></span>
-          <b>${fmtRs(p.price)}</b></div>`).join("") || '<p class="mut">Abhi koi property nahi.</p>'}</div>
+          <b>${fmtRs(p.price)}</b></div>`).join("") || '<p class="mut">No properties yet.</p>'}</div>
       <div class="card"><h3>Pipeline</h3>${STAGES.map(s =>
         `<div class="row spread" style="padding:5px 0;border-bottom:1px solid var(--line)">
           <span>${s}</span><span class="badge">${cache.deals.filter(d => d.stage === s).length}</span></div>`).join("")}
         <h3 class="mt">Matching overview</h3>
         <p class="mut">${cache.leads.length} leads × ${cache.properties.length} properties —
-        best matches dekhne ke liye Property Matching kholo.
-        Shortlist mein ${cache.shortlist.length} properties hain.</p>
-        ${overdue.length ? `<p class="err"><b>${overdue.length} follow-up overdue hain</b> — Follow-up section dekho.</p>` : ""}
+        open Property Matching to see the best matches.
+        You have ${cache.shortlist.length} shortlisted properties.</p>
+        ${overdue.length ? `<p class="err"><b>${overdue.length} follow-ups are overdue</b> — see the Follow-up section.</p>` : ""}
       </div>
     </div>`;
 }
@@ -304,10 +308,10 @@ function vDashboard() {
 /* ================= inventory ================= */
 let invFilter = { q: "", category: "", deal_type: "", status: "", maxPrice: "", size: "" };
 function mediaOf(pid) { return cache.media.filter(m => m.property_id === pid); }
-// Bucket PRIVATE hai: public URL nahi banta. property_media.url (external
-// host) ho to wahi, warna storage_path ka signed URL (loadAll mein resolve
-// hota hai, 1 ghanta valid). Light user ko video rows RLS se milti hi nahi,
-// aur signed URL bhi storage policy se check hota hai.
+// The bucket is PRIVATE: no public URL is created. Use property_media.url
+// (external host) if present, otherwise a signed URL for storage_path
+// (resolved in loadAll, valid for 1 hour). Light users never receive video
+// rows through RLS, and signed URLs are also checked by storage policy.
 function mediaUrl(m) { return m.url || m._signed_url || ""; }
 async function resolveMediaUrls() {
   const paths = cache.media.filter(m => !m.url && m.storage_path).map(m => m.storage_path);
@@ -329,7 +333,7 @@ function vInventory() {
     (!f.status || p.status === f.status) &&
     (!f.maxPrice || (p.price != null && p.price <= Number(f.maxPrice))) &&
     (!f.size || String(p.size || "").includes(f.size)));
-  const sel = (id, opts, val) => `<select id="${id}"><option value="">Sab</option>${opts.map(o =>
+  const sel = (id, opts, val) => `<select id="${id}"><option value="">All</option>${opts.map(o =>
     `<option ${o === val ? "selected" : ""}>${o}</option>`).join("")}</select>`;
   $("#view").innerHTML = `
     <div class="card"><div class="grid g3">
@@ -341,9 +345,9 @@ function vInventory() {
       <div><label>Size</label><input id="i-size" value="${esc(f.size)}" placeholder="240 / 10 / 1"></div>
     </div><div class="row mt"><button class="btn" id="i-go">Filter</button>
       <button class="btn ghost" id="i-csv">CSV export (${list.length})</button>
-      <span class="mut">${list.length} properties ${isPremium() ? "" : "— Light plan: roz 20, contact hidden"}</span></div></div>
+      <span class="mut">${list.length} properties ${isPremium() ? "" : "— Light plan: 20 per day, contacts hidden"}</span></div></div>
     ${list.length ? `<div class="grid g2">${list.map(p => propCard(p)).join("")}</div>`
-                   : empty("Is filter par koi property nahi mili.")}`;
+                   : empty("No properties match these filters.")}`;
   $("#i-go").onclick = () => { invFilter = { q: $("#i-q").value, category: $("#i-cat").value,
     deal_type: $("#i-deal").value, status: $("#i-status").value,
     maxPrice: $("#i-price").value, size: $("#i-size").value }; vInventory(); };
@@ -362,10 +366,10 @@ function propCard(p) {
       p.facing ? p.facing + " facing" : "", p.corner ? "Corner" : ""].filter(Boolean).join(" · "))}</p>
     <div class="row spread"><span class="stat" style="font-size:20px">${fmtRs(p.price)}</span>
       <span>${p.contact ? "📞 " + esc(p.contact)
-        : '<span class="lock">🔒 Contact Premium par</span>'}</span></div>
+        : '<span class="lock">🔒 Contact available on Premium</span>'}</span></div>
     ${imgs.slice(0,1).map(m => `<div class="media"><img loading="lazy" src="${esc(mediaUrl(m))}" alt=""></div>`).join("")}
     ${!isPremium() && media.some(m => m.media_type === "video")
-      ? '<p class="lock">🔒 Video Premium plan par</p>' : ""}
+      ? '<p class="lock">🔒 Video available on the Premium plan</p>' : ""}
     <div class="row mt">
       <button class="btn ghost sm" data-detail="${p.id}">Detail</button>
       <button class="btn ${isShortlisted(p.id) ? "" : "ghost"} sm" data-short="${p.id}">
@@ -382,7 +386,7 @@ async function toggleShortlist(pid) {
   const r = ex ? await sb.from("shortlist").delete().eq("id", ex.id)
                : await sb.from("shortlist").insert({ user_id: user.id, property_id: pid });
   if (r.error) return fail(r.error);
-  toast(ex ? "Shortlist se hataya" : "Shortlist mein add ho gaya"); refresh();
+  toast(ex ? "Removed from shortlist" : "Added to shortlist"); refresh();
 }
 function propDetail(pid) {
   const p = cache.properties.find(x => x.id === pid); if (!p) return;
@@ -394,19 +398,19 @@ function propDetail(pid) {
       ["Location",p.location],["Sector / Phase",p.sector],["Block",p.block],
       ["Size",p.size ? p.size + " " + (p.size_unit || "") : ""],["Price",fmtRs(p.price)],
       ["Facing",p.facing],["Corner",p.corner ? "Yes" : ""],
-      ["Contact",p.contact || "🔒 Premium plan par hidden hai"],
+      ["Contact",p.contact || "🔒 Hidden on the Light plan"],
       ["Owner",p.owner_name || ""],
       ["Source group",p.source_group || ""],["Added",fmtDate(p.created_at)]]
       .filter(([,v]) => v).map(([k,v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join("")}</table>
     ${p.notes ? `<p>${esc(p.notes)}</p>` : ""}
-    ${p.maps_url ? `<p><a href="${esc(p.maps_url)}" target="_blank" rel="noopener">Maps par dekho</a></p>` : ""}
+    ${p.maps_url ? `<p><a href="${esc(p.maps_url)}" target="_blank" rel="noopener">View on Google Maps</a></p>` : ""}
     ${p.original_message ? `<label>Original WhatsApp message</label>
       <p class="mut" style="white-space:pre-wrap">${esc(p.original_message)}</p>` : ""}
     <div class="media">${media.map(m => m.media_type === "video"
       ? `<video controls src="${esc(mediaUrl(m))}"></video>`
       : `<img loading="lazy" src="${esc(mediaUrl(m))}" alt="">`).join("")}</div>
-    ${!isPremium() ? '<p class="lock">🔒 Videos aur contact Premium plan par milte hain.</p>' : ""}
-    <div class="row mt"><button class="btn" id="d-short">${isShortlisted(pid) ? "★ Shortlisted" : "☆ Shortlist karo"}</button></div>
+    ${!isPremium() ? '<p class="lock">🔒 Videos and contact details are available on the Premium plan.</p>' : ""}
+    <div class="row mt"><button class="btn" id="d-short">${isShortlisted(pid) ? "★ Shortlisted" : "☆ Add to shortlist"}</button></div>
     </div>`;
   document.body.appendChild(wrap);
   wrap.querySelector("[data-x]").onclick = () => wrap.remove();
@@ -426,19 +430,19 @@ function exportCsv(list) {
 let inboxParsed = null;
 function vInbox() {
   if (!isAdmin()) {
-    $("#view").innerHTML = empty("🔒 WhatsApp Deal Inbox sirf master admin ke liye hai — " +
-      "properties master inventory mein admin add karta hai, aapko Property Inventory mein milti hain.");
+    $("#view").innerHTML = empty("🔒 The WhatsApp Deal Inbox is for the master admin only. " +
+      "The admin adds properties to the master inventory, and you can view them in Property Inventory.");
     return;
   }
   $("#view").innerHTML = `<div class="card">
-    <label>WhatsApp message paste karo</label>
-    <textarea id="w-msg" rows="5" placeholder="Maslan: 240 sq yards plot Bahria Town Karachi Precinct 12, demand 1.25 crore, contact 0300-1234567"></textarea>
+    <label>Paste the WhatsApp message</label>
+    <textarea id="w-msg" rows="5" placeholder="Example: 240 sq yards plot, Bahria Town Karachi, Precinct 12, demand 1.25 crore, contact 0300-1234567"></textarea>
     <div class="grid g2">
-      <div><label>Source group</label><input id="w-group" placeholder="Group ka naam"></div>
-      <div><label>Sender (optional — sirf duplicate check ke liye, save nahi hota)</label><input id="w-sender" placeholder="Bhejne wale ka naam/number"></div>
+      <div><label>Source group</label><input id="w-group" placeholder="Group name"></div>
+      <div><label>Sender (optional — duplicate check only, not saved)</label><input id="w-sender" placeholder="Sender name or number"></div>
     </div>
-    <div class="row mt"><button class="btn" id="w-extract">Extract (parser)</button>
-    <span class="mut">Jo mention na ho field EMPTY rahega — kuch invent nahi hota.</span></div>
+    <div class="row mt"><button class="btn" id="w-extract">Extract details</button>
+    <span class="mut">Anything not mentioned in the message stays empty — nothing is invented.</span></div>
     <div id="w-form"></div></div>`;
   $("#w-extract").onclick = () => {
     const { parsed, confidence } = parseMessage($("#w-msg").value);
@@ -447,7 +451,7 @@ function vInbox() {
       `<div><label>${label}</label><input id="w-${k}" type="${type}" value="${esc(parsed[k] ?? "")}"></div>`;
     $("#w-form").innerHTML = `
       <p class="mt">Parser confidence: <b>${Math.round(confidence * 100)}%</b>
-      <span class="mut">— fields check/edit karke save karo.</span></p>
+      <span class="mut">— please review and edit the fields before saving.</span></p>
       <div class="grid g3">
         ${F("title","Title")}${F("category","Category")}${F("dealType","Deal type (Sale/Rent)")}
         ${F("location","Location")}${F("sector","Sector / Phase / Precinct")}${F("block","Block")}
@@ -456,7 +460,7 @@ function vInbox() {
         <div><label>Status</label><select id="w-status">${STATUSES.map(s => `<option>${s}</option>`).join("")}</select></div>
         <div><label>Owner name (optional)</label><input id="w-owner_name"></div>
         <div><label>Maps URL (optional)</label><input id="w-maps_url"></div>
-        <div><label>Notes (Light ko bhi dikhta hai — contact number na likho)</label><input id="w-notes"></div>
+        <div><label>Notes (visible on Light too — do not add contact numbers)</label><input id="w-notes"></div>
       </div>
       <label>Images / videos</label>
       <input id="w-files" type="file" accept="image/*,video/*" multiple>
@@ -468,20 +472,20 @@ function vInbox() {
 async function saveInboxProperty() {
   const g = k => $("#w-" + k).value.trim() || null;
   const msg = $("#w-msg").value, group = $("#w-group").value.trim(), sender = $("#w-sender").value.trim();
-  $("#w-err").textContent = "Save ho raha hai…";
+  $("#w-err").textContent = "Saving…";
   try {
     const fp = await fingerprint(msg, group, sender);
     const dup = await sb.from("properties").select("id,title,price").eq("fingerprint", fp).maybeSingle();
     if (dup.data) {
       const price = g("price") ? Number(g("price")) : null;
       if (price && price !== dup.data.price &&
-          confirm(`Ye property pehle se hai: "${dup.data.title || ""}" (${fmtRs(dup.data.price)}).\n` +
-                  `Price ${fmtRs(price)} par update kar dun?`)) {
+          confirm(`This property already exists: "${dup.data.title || ""}" (${fmtRs(dup.data.price)}).\n` +
+                  `Update the price to ${fmtRs(price)}?`)) {
         const u = await sb.from("properties").update({ price }).eq("id", dup.data.id);
         if (u.error) throw u.error;
-        toast("Duplicate tha — price update ho gaya"); return refresh();
+        toast("Duplicate found — price updated"); return refresh();
       }
-      $("#w-err").textContent = "Duplicate property pehle se inventory mein hai — save nahi kiya.";
+      $("#w-err").textContent = "This property is already in the inventory — nothing was saved.";
       return;
     }
     const row = { title: g("title"), category: g("category"), deal_type: g("dealType"),
@@ -506,7 +510,7 @@ async function saveInboxProperty() {
         storage_path: path, url: null });
       if (pm.error) throw pm.error;
     }
-    toast("Property inventory mein save ho gayi");
+    toast("Property saved to inventory");
     inboxParsed = null; refresh();
   } catch (e) { $("#w-err").textContent = e.message || e; }
 }
@@ -514,7 +518,7 @@ async function saveInboxProperty() {
 /* ================= leads ================= */
 const priorityBadge = t => `<span class="badge ${(t || "").toLowerCase()}">${esc(t || "—")}</span>`;
 function leadForm(l = {}) {
-  modal(l.id ? "Lead edit" : "Naya lead", [
+  modal(l.id ? "Edit lead" : "New lead", [
     { k: "name", label: "Name", value: l.name }, { k: "contact", label: "Contact", value: l.contact },
     { k: "category", label: "Category", type: "select", options: ["", ...CATEGORIES], value: l.category },
     { k: "location", label: "Location", value: l.location },
@@ -531,8 +535,8 @@ function leadForm(l = {}) {
 }
 function vLeads() {
   $("#view").innerHTML = `<div class="row spread" style="margin-bottom:12px">
-      <span class="mut">${cache.leads.length} leads (sirf aapke)</span>
-      <button class="btn" id="l-add">+ Naya lead</button></div>
+      <span class="mut">${cache.leads.length} leads (only yours)</span>
+      <button class="btn" id="l-add">+ New lead</button></div>
     ${cache.leads.length ? `<div class="card" style="overflow:auto"><table>
       <tr><th>Name</th><th>Requirement</th><th>Budget</th><th>Priority</th><th>Status</th><th></th></tr>
       ${cache.leads.map(l => `<tr><td><b>${esc(l.name)}</b><br><span class="mut">${esc(l.contact || "")}</span></td>
@@ -541,7 +545,7 @@ function vLeads() {
         <td>${fmtRs(l.budget_max)}</td><td>${priorityBadge(l.priority)}</td><td>${esc(l.status || "")}</td>
         <td><div class="row"><button class="btn ghost sm" data-e="${l.id}">Edit</button>
             <button class="btn danger sm" data-d="${l.id}">Delete</button></div></td></tr>`).join("")}
-      </table></div>` : empty("Abhi koi lead nahi — pehla lead add karo.")}`;
+      </table></div>` : empty("No leads yet — add your first lead.")}`;
   $("#l-add").onclick = () => leadForm();
   document.querySelectorAll("[data-e]").forEach(b => b.onclick = () =>
     leadForm(cache.leads.find(l => l.id === b.dataset.e)));
@@ -554,8 +558,8 @@ function vFollowups() {
   const sorted = [...cache.followups].sort((a, b) =>
     isDone(a) - isDone(b) || String(a.due_at).localeCompare(String(b.due_at)));
   $("#view").innerHTML = `<div class="row spread" style="margin-bottom:12px">
-      <span class="mut">Overdue laal rang mein</span>
-      <button class="btn" id="f-add">+ Follow-up schedule</button></div>
+      <span class="mut">Overdue items are highlighted in red</span>
+      <button class="btn" id="f-add">+ Schedule follow-up</button></div>
     ${sorted.length ? `<div class="card" style="overflow:auto"><table>
       <tr><th>Due</th><th>Lead</th><th>Title / Note</th><th>Status</th><th></th></tr>
       ${sorted.map(f => { const od = !isDone(f) && f.due_at && f.due_at.slice(0,10) < today();
@@ -564,10 +568,10 @@ function vFollowups() {
         <td>${isDone(f) ? '<span class="badge ok">Done</span>' : '<span class="badge warm">Pending</span>'}</td>
         <td><div class="row">${!isDone(f) ? `<button class="btn sm" data-done="${f.id}">Done</button>` : ""}
           <button class="btn danger sm" data-d="${f.id}">Delete</button></div></td></tr>`; }).join("")}
-      </table></div>` : empty("Koi follow-up nahi.")}`;
+      </table></div>` : empty("No follow-ups yet.")}`;
   $("#f-add").onclick = () => { if (!cache.leads.length)
-      return toast("Pehle ek lead add karo", false);
-    modal("Follow-up schedule", [
+      return toast("Please add a lead first", false);
+    modal("Schedule follow-up", [
     { k: "lead_id", label: "Lead", type: "select",
       options: cache.leads.map(l => [l.id, l.name]), value: cache.leads[0]?.id },
     { k: "title", label: "Title", value: "Follow-up call" },
@@ -576,7 +580,7 @@ function vFollowups() {
   ], vals => crudSave("followups", null, { ...vals, status: "Pending" })); };
   document.querySelectorAll("[data-done]").forEach(b => b.onclick = async () => {
     const r = await sb.from("followups").update({ status: "Done" }).eq("id", b.dataset.done);
-    if (r.error) return fail(r.error); toast("Done mark ho gaya"); refresh(); });
+    if (r.error) return fail(r.error); toast("Marked as done"); refresh(); });
   document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("followups", b.dataset.d));
 }
 
@@ -606,7 +610,7 @@ const quality = s => s >= 90 ? ["Excellent", "ex"] : s >= 75 ? ["Good", "gd"]
   : s >= 60 ? ["Fair", "fr"] : ["Weak", "wk"];
 let matchLeadId = null;
 function vMatching() {
-  if (!cache.leads.length) { $("#view").innerHTML = empty("Matching ke liye pehle ek lead add karo (Customer / Lead)."); return; }
+  if (!cache.leads.length) { $("#view").innerHTML = empty("Add a lead first to use matching (Customer / Lead)."); return; }
   const lead = cache.leads.find(l => l.id === matchLeadId) || cache.leads[0];
   matchLeadId = lead.id;
   const scored = cache.properties.map(p => ({ p, s: matchScore(lead, p) }))
@@ -614,12 +618,12 @@ function vMatching() {
   const short = cache.shortlist.map(s => ({ s, p: cache.properties.find(p => p.id === s.property_id) }))
     .filter(x => x.p);
   $("#view").innerHTML = `
-    <div class="card"><label>Lead chuno</label>
+    <div class="card"><label>Select a lead</label>
       <select id="m-lead">${cache.leads.map(l =>
         `<option value="${l.id}" ${l.id === lead.id ? "selected" : ""}>${esc(l.name)} — ${esc([l.category, l.location].filter(Boolean).join(" · "))} (${fmtRs(l.budget_max)})</option>`).join("")}</select>
       <p class="mut mt">Weights: location ${cache.config.location_weight}, size ${cache.config.size_weight},
       budget ${cache.config.budget_weight}, features ${cache.config.features_weight}
-      (System Settings se badlo). Score 90+ Excellent · 75+ Good · 60+ Fair · warna Weak.</p></div>
+      (change these in System Settings). Score 90+ Excellent · 75+ Good · 60+ Fair · otherwise Weak.</p></div>
     <div class="card" style="overflow:auto"><table>
       <tr><th>Score</th><th>Property</th><th>Price</th><th></th></tr>
       ${scored.map(({ p, s }) => { const [q, cls] = quality(s);
@@ -631,11 +635,11 @@ function vMatching() {
         <td><button class="btn ${inShort ? "" : "ghost"} sm" data-ms="${p.id}">
           ${inShort ? "★ Shortlisted" : "☆ Shortlist"}</button></td></tr>`; }).join("")}
       </table></div>
-    <div class="card"><h3>Meri shortlist (${short.length})</h3>
+    <div class="card"><h3>My shortlist (${short.length})</h3>
       ${short.map(({ s, p }) => `<div class="row spread" style="padding:6px 0;border-bottom:1px solid var(--line)">
         <span>${esc(p.title || "Property")} <span class="mut">${fmtRs(p.price)}</span></span>
         <button class="btn danger sm" data-unshort="${s.id}">Remove</button></div>`).join("")
-        || '<p class="mut">Shortlist khali hai.</p>'}</div>`;
+        || '<p class="mut">Your shortlist is empty.</p>'}</div>`;
   $("#m-lead").onchange = e => { matchLeadId = e.target.value; vMatching(); };
   document.querySelectorAll("[data-ms]").forEach(b => b.onclick = () => toggleShortlist(b.dataset.ms));
   document.querySelectorAll("[data-unshort]").forEach(b => b.onclick = async () => {
@@ -645,7 +649,7 @@ function vMatching() {
 
 /* ================= deals ================= */
 function dealForm(d = {}) {
-  modal(d.id ? "Deal edit" : "Nayi deal", [
+  modal(d.id ? "Edit deal" : "New deal", [
     { k: "title", label: "Title", value: d.title },
     { k: "client_name", label: "Client name", value: d.client_name },
     { k: "client_contact", label: "Client contact", value: d.client_contact },
@@ -662,7 +666,7 @@ function dealForm(d = {}) {
 function vDeals() {
   $("#view").innerHTML = `<div class="row spread" style="margin-bottom:12px">
       <span class="mut">Pipeline: ${STAGES.join(" → ")}</span>
-      <button class="btn" id="d-add">+ Nayi deal</button></div>
+      <button class="btn" id="d-add">+ New deal</button></div>
     <div class="grid g3">${STAGES.map(s => {
       const ds = cache.deals.filter(d => d.stage === s);
       return `<div class="card"><h4 style="margin:0 0 8px">${s} <span class="badge">${ds.length}</span></h4>
@@ -680,7 +684,7 @@ function vDeals() {
   $("#d-add").onclick = () => dealForm();
   document.querySelectorAll("[data-stage]").forEach(sel => sel.onchange = async () => {
     const r = await sb.from("deals").update({ stage: sel.value }).eq("id", sel.dataset.stage);
-    if (r.error) return fail(r.error); toast("Stage badal gaya: " + sel.value); refresh(); });
+    if (r.error) return fail(r.error); toast("Stage updated: " + sel.value); refresh(); });
   document.querySelectorAll("[data-e]").forEach(b => b.onclick = () =>
     dealForm(cache.deals.find(d => d.id === b.dataset.e)));
   document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("deals", b.dataset.d));
@@ -690,15 +694,15 @@ function vDeals() {
 function vDealers() {
   $("#view").innerHTML = `<div class="row spread" style="margin-bottom:12px">
       <span class="mut">${cache.dealers.length} dealers / agents</span>
-      <button class="btn" id="dl-add">+ Dealer add</button></div>
+      <button class="btn" id="dl-add">+ Add dealer</button></div>
     ${cache.dealers.length ? `<div class="card" style="overflow:auto"><table>
       <tr><th>Name</th><th>Contact</th><th>Areas</th><th>Notes</th><th></th></tr>
       ${cache.dealers.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(d.contact || "")}</td>
         <td>${esc(d.areas || "")}</td><td>${esc(d.notes || "")}</td>
         <td><div class="row"><button class="btn ghost sm" data-e="${d.id}">Edit</button>
         <button class="btn danger sm" data-d="${d.id}">Delete</button></div></td></tr>`).join("")}
-      </table></div>` : empty("Koi dealer nahi.")}`;
-  const form = (d = {}) => modal(d.id ? "Dealer edit" : "Dealer add", [
+      </table></div>` : empty("No dealers yet.")}`;
+  const form = (d = {}) => modal(d.id ? "Edit dealer" : "Add dealer", [
     { k: "name", label: "Name", value: d.name }, { k: "contact", label: "Contact", value: d.contact },
     { k: "areas", label: "Areas", value: d.areas }, { k: "notes", label: "Notes", type: "textarea", value: d.notes },
   ], vals => crudSave("dealers", d.id, vals));
@@ -717,18 +721,18 @@ function vCommission() {
       <div class="card"><div class="stat">${fmtRs(sum(paid))}</div><div class="mut">Commission paid</div></div>
     </div>
     <div class="row spread" style="margin-bottom:12px"><span class="mut">${cache.commissions.length} entries</span>
-      <button class="btn" id="c-add">+ Commission add</button></div>
+      <button class="btn" id="c-add">+ Add commission</button></div>
     ${cache.commissions.length ? `<div class="card" style="overflow:auto"><table>
       <tr><th>Deal</th><th>Amount</th><th>%</th><th>Status</th><th>Due date</th><th></th></tr>
       ${cache.commissions.map(c => `<tr><td>${esc(cache.deals.find(d => d.id === c.deal_id)?.title || c.notes || "—")}</td>
         <td>${fmtRs(c.amount)}</td><td>${c.percent ?? "—"}</td>
         <td>${c.status === "paid" ? '<span class="badge ok">Paid</span>' : '<span class="badge warm">Pending / Due</span>'}</td>
         <td>${fmtDate(c.due_date)}</td>
-        <td><div class="row">${c.status !== "paid" ? `<button class="btn sm" data-paid="${c.id}">Paid mark</button>` : ""}
+        <td><div class="row">${c.status !== "paid" ? `<button class="btn sm" data-paid="${c.id}">Mark paid</button>` : ""}
           <button class="btn ghost sm" data-e="${c.id}">Edit</button>
           <button class="btn danger sm" data-d="${c.id}">Delete</button></div></td></tr>`).join("")}
-      </table></div>` : empty("Koi commission entry nahi.")}`;
-  const form = (c = {}) => modal(c.id ? "Commission edit" : "Commission add", [
+      </table></div>` : empty("No commission entries yet.")}`;
+  const form = (c = {}) => modal(c.id ? "Edit commission" : "Add commission", [
     { k: "deal_id", label: "Deal (optional)", type: "select",
       options: [["", "— none —"], ...cache.deals.map(d => [d.id, d.title || "Deal"])], value: c.deal_id || "" },
     { k: "amount", label: "Amount (Rs)", type: "number", value: c.amount },
@@ -740,7 +744,7 @@ function vCommission() {
   $("#c-add").onclick = () => form();
   document.querySelectorAll("[data-paid]").forEach(b => b.onclick = async () => {
     const r = await sb.from("commissions").update({ status: "paid", paid_at: new Date().toISOString() }).eq("id", b.dataset.paid);
-    if (r.error) return fail(r.error); toast("Paid mark ho gaya"); refresh(); });
+    if (r.error) return fail(r.error); toast("Marked as paid"); refresh(); });
   document.querySelectorAll("[data-e]").forEach(b => b.onclick = () =>
     form(cache.commissions.find(c => c.id === b.dataset.e)));
   document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("commissions", b.dataset.d));
@@ -753,7 +757,7 @@ function vReports() {
   const table = (title, obj) => `<div class="card"><h3>${title}</h3><table>${
     Object.entries(obj).sort((a, b) => b[1] - a[1])
       .map(([k, v]) => `<tr><td>${esc(k)}</td><td><b>${v}</b></td></tr>`).join("")
-    || '<tr><td class="mut">Data nahi</td></tr>'}</table></div>`;
+    || '<tr><td class="mut">No data</td></tr>'}</table></div>`;
   const pipelineValue = cache.deals.filter(d => !["Closed Lost"].includes(d.stage))
     .reduce((s, d) => s + Number(d.deal_value || 0), 0);
   const wonValue = cache.deals.filter(d => d.stage === "Closed Won")
@@ -775,13 +779,13 @@ function vReports() {
       ${table("Deals by stage", countBy(cache.deals, "stage"))}
       ${table("Properties by deal type", countBy(cache.properties, "deal_type"))}
     </div>
-    <p class="mut">Note: counts aapke plan mein visible properties par hain${
-      isPremium() ? "." : ` — ${cache.locked} properties Light plan par locked hain.`}</p>`;
+    <p class="mut">Note: counts are based on the properties visible in your plan${
+      isPremium() ? "." : ` — ${cache.locked} properties are locked on the Light plan.`}</p>`;
 }
 
 /* ================= users (admin) & settings ================= */
 function vUsers() {
-  if (!isAdmin()) { $("#view").innerHTML = empty("🔒 User Management sirf master admin ke liye hai."); return; }
+  if (!isAdmin()) { $("#view").innerHTML = empty("🔒 User Management is for the master admin only."); return; }
   $("#view").innerHTML = `<div class="card" style="overflow:auto"><table>
     <tr><th>User</th><th>Role</th><th>Plan</th><th>Expiry</th><th>Plan assign</th></tr>
     ${cache.profiles.map(p => `<tr><td><b>${esc(p.full_name || "")}</b><br>
@@ -789,7 +793,7 @@ function vUsers() {
       <td>${esc(p.role || "")}</td>
       <td><span class="badge ${p.plan === "premium" ? "premium" : ""}">${esc(p.plan || "light")}</span></td>
       <td>${fmtDate(p.plan_expiry)}</td>
-      <td>${p.id === user.id ? '<span class="mut">(aap)</span>' : `<div class="row">
+      <td>${p.id === user.id ? '<span class="mut">(you)</span>' : `<div class="row">
         <select id="plan-${p.id}" style="width:auto"><option value="light" ${p.plan !== "premium" ? "selected" : ""}>Light</option>
           <option value="premium" ${p.plan === "premium" ? "selected" : ""}>Premium</option></select>
         <input id="exp-${p.id}" type="date" style="width:auto"
@@ -798,8 +802,8 @@ function vUsers() {
           style="width:72px" value="${p.daily_limit ?? 20}">
         <button class="btn sm" data-assign="${p.id}">Save</button></div>`}</td></tr>`).join("")}
     </table></div>
-    <p class="mut">Light = roz 20 properties, contact hidden, videos nahi. Premium = sab kuch.
-    Expiry guzarne par user Light par wapas chala jata hai (DB gating).</p>`;
+    <p class="mut">Light = 20 properties per day, contacts hidden, no videos. Premium = everything.
+    When a plan expires, the user returns to Light (enforced by database gating).</p>`;
   document.querySelectorAll("[data-assign]").forEach(b => b.onclick = async () => {
     const id = b.dataset.assign;
     const r = await sb.from("profiles").update({
@@ -807,20 +811,20 @@ function vUsers() {
       plan_expiry: $("#exp-" + id).value || null,
       daily_limit: Number($("#lim-" + id).value) || 0 }).eq("id", id);
     if (r.error) return fail(r.error);
-    toast("Plan assign ho gaya"); refresh();
+    toast("Plan assigned successfully"); refresh();
   });
 }
 function vSettings() {
   const w = cache.config;
   $("#view").innerHTML = `
     <div class="grid g2">
-      <div class="card"><h3>Meri profile</h3>
+      <div class="card"><h3>My profile</h3>
         <label>Full name</label><input id="s-name" value="${esc(profile.full_name || "")}">
         <label>Email</label><input value="${esc(profile.email || user.email)}" disabled>
         <p class="mut">Role: <b>${esc(profile.role || "")}</b> · Plan:
           <span class="badge ${isPremium() ? "premium" : ""}">${planLabel()}</span>
           ${profile.plan_expiry ? " · Expiry: " + fmtDate(profile.plan_expiry) : ""}</p>
-        <button class="btn" id="s-save">Profile save</button></div>
+        <button class="btn" id="s-save">Save profile</button></div>
       <div class="card"><h3>Matching weights</h3>
         ${[["location","Location"],["size","Size"],["budget","Budget"],["features","Features"]]
           .map(([k, l]) => `<label>${l} weight</label>
@@ -829,14 +833,14 @@ function vSettings() {
         <input id="s-min-score" type="number" min="0" max="100" value="${w.min_score ?? 60}">
         <label>Max price variance (%)</label>
         <input id="s-max-var" type="number" min="0" value="${w.max_price_variance ?? 20}">
-        <p class="mut">Score in weights ke hisaab se 0–100 banta hai (total normalize ho jata hai).</p>
-        <button class="btn" id="s-wsave">Weights save</button></div>
+        <p class="mut">Scores are calculated from 0–100 using these weights (the total is normalized).</p>
+        <button class="btn" id="s-wsave">Save weights</button></div>
     </div>`;
   $("#s-save").onclick = async () => {
     const r = await sb.from("profiles").update({ full_name: $("#s-name").value.trim() })
       .eq("id", user.id).select().single();
     if (r.error) return fail(r.error);
-    profile = r.data; toast("Profile save ho gayi"); renderShell();
+    profile = r.data; toast("Profile saved successfully"); renderShell();
   };
   $("#s-wsave").onclick = async () => {
     const vals = { user_id: user.id,
@@ -848,7 +852,7 @@ function vSettings() {
       max_price_variance: Number($("#s-max-var").value) || 0 };
     const r = await sb.from("matching_config").upsert(vals, { onConflict: "user_id" });
     if (r.error) return fail(r.error);
-    toast("Weights save ho gaye"); refresh();
+    toast("Weights saved successfully"); refresh();
   };
 }
 
