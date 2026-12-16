@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <title>Real Estate CRM</title>
 <style>
 /* ERPNext-style clean professional theme */
@@ -109,6 +110,11 @@ const MODULES = [
   ["reports","Reports & Analytics"],["plans","Plans"],["users","User Management"],["settings","System Settings"]];
 
 let sb = null, user = null, profile = null, view = "dashboard";
+/* Server-side effective plan from the my_plan() RPC — the SAME function the
+   database gating (properties_for_me, contact/video RLS) uses. The UI must
+   never disagree with the database: badge/banner/locks follow this value,
+   so "Premium likha hai lekin Free chal raha hai" cannot happen. */
+let serverPlan = null;
 let cache = { properties: [], media: [], leads: [], followups: [], deals: [],
   dealers: [], commissions: [], shortlist: [], shortlistProperties: [], config: null, locked: 0, profiles: [] };
 
@@ -129,6 +135,8 @@ const trialLabel = (p = profile) =>
   `Trial - ${trialDaysLeft(p)} day${trialDaysLeft(p) === 1 ? "" : "s"} left`;
 function effectivePlan(p = profile) {
   if (!p) return "free";
+  /* Own account: the database's my_plan() is the source of truth. */
+  if (p === profile && serverPlan) return serverPlan;
   if (isAdmin(p) || trialActive(p)) return "premium";
   const plan = normalizePlan(p);
   if (plan !== "free" && p.plan_expiry && new Date(p.plan_expiry) <= new Date())
@@ -178,11 +186,23 @@ async function boot() {
   start();
 }
 
+/* Reload own profile AND the server effective plan. Called on start, on
+   every refresh, and by the plan watcher — a plan assigned by the admin
+   while the user is already logged in must apply without re-login. */
+async function loadProfile() {
+  const { data, error } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
+  if (error) throw error;
+  profile = data;
+  if (profile) {
+    const r = await sb.rpc("my_plan");
+    serverPlan = ["free", "standard", "premium"].includes(r.data) ? r.data : null;
+  } else serverPlan = null;
+  return profile;
+}
+
 async function start() {
   if (!user) return renderAuth();
-  const { data, error } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
-  if (error) return fail(error);
-  profile = data;
+  try { await loadProfile(); } catch (error) { return fail(error); }
   if (!profile) {
     // If the signup trigger did not create a profile, try creating one (if RLS allows).
     // Insert plan 'free'; if the plan migration has not run yet the DB check
@@ -203,9 +223,32 @@ async function start() {
       return;
     }
     profile = ins.data;
+    const r = await sb.rpc("my_plan");
+    serverPlan = ["free", "standard", "premium"].includes(r.data) ? r.data : null;
   }
   await loadAll();
   renderShell();
+  startPlanWatcher();
+}
+
+/* If the admin changes this user's plan while they are logged in, pick it
+   up automatically (tab focus + every 60s) and reload gated data — no
+   logout/login or hard-refresh needed. */
+let planWatcher = null;
+function startPlanWatcher() {
+  if (planWatcher) return;
+  const check = async () => {
+    if (!user || !profile || document.hidden) return;
+    const before = serverPlan;
+    try { await loadProfile(); } catch { return; }
+    if (serverPlan && before && serverPlan !== before) {
+      await loadAll(); renderShell();
+      toast(`Your plan is now ${planLabel()}`);
+    }
+  };
+  planWatcher = setInterval(check, 60000);
+  document.addEventListener("visibilitychange", check);
+  window.addEventListener("focus", check);
 }
 
 async function loadAll() {
@@ -228,7 +271,10 @@ async function loadAll() {
   } else cache.locked = 0;
   if (isAdmin()) cache.profiles = await q("profiles");
 }
-const refresh = async () => { await loadAll(); render(); };
+const refresh = async () => {
+  try { await loadProfile(); } catch (e) { console.warn("profile reload", e.message); }
+  await loadAll(); renderShell();
+};
 
 /* ================= auth ================= */
 function renderAuth(mode = "login") {
