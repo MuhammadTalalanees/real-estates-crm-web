@@ -110,7 +110,7 @@ const MODULES = [
 
 let sb = null, user = null, profile = null, view = "dashboard";
 let cache = { properties: [], media: [], leads: [], followups: [], deals: [],
-  dealers: [], commissions: [], shortlist: [], config: null, locked: 0, profiles: [] };
+  dealers: [], commissions: [], shortlist: [], shortlistProperties: [], config: null, locked: 0, profiles: [] };
 
 /* Plans: Free 20/day (contact hidden, no videos) · Standard 100/day
    (contact visible, no videos) · Premium all + videos + alerts.
@@ -215,9 +215,10 @@ async function loadAll() {
     return data || [];
   };
   [cache.properties, cache.media, cache.leads, cache.followups, cache.deals,
-   cache.dealers, cache.commissions, cache.shortlist] = await Promise.all([
+   cache.dealers, cache.commissions, cache.shortlist, cache.shortlistProperties] = await Promise.all([
     q("properties_for_me"), q("property_media"), q("leads"), q("followups", "due_at"),
-    q("deals"), q("dealers"), q("commissions"), q("shortlist")]);
+    q("deals"), q("dealers"), q("commissions"), q("shortlist"),
+    q("shortlisted_properties_for_me", "shortlisted_at")]);
   await resolveMediaUrls();
   const cfg = await sb.from("matching_config").select("*").eq("user_id", user.id).maybeSingle();
   cache.config = cfg.data || { location_weight: 40, size_weight: 25, budget_weight: 25, features_weight: 10, min_score: 60, max_price_variance: 20 };
@@ -736,14 +737,35 @@ const quality = s => s >= 90 ? ["Excellent", "ex"] : s >= 75 ? ["Good", "gd"]
   : s >= 60 ? ["Fair", "fr"] : ["Weak", "wk"];
 let matchLeadId = null;
 function vMatching() {
-  if (!cache.leads.length) { $("#view").innerHTML = empty("Add a lead first to use matching (Customer / Lead)."); return; }
+  // Shortlist hamesha dikhegi — lead ho ya na ho. Pehle lead na hone par
+  // function yahin ruk jata tha, is liye count 1 hone ke bawajood
+  // shortlisted property Matching mein nazar nahi aati thi.
+  const short = cache.shortlist.map(s => ({ s,
+    p: cache.shortlistProperties.find(p => p.id === s.property_id)
+       || cache.properties.find(p => p.id === s.property_id) || null }));
+  const shortHtml = `
+    <div class="card"><h3>My shortlist (${short.length})</h3>
+      ${short.map(({ s, p }) => `<div class="row spread" style="padding:6px 0;border-bottom:1px solid var(--line)">
+        <span>${p ? `${esc(p.title || "Property")} <span class="mut">${esc([p.category, p.location, p.sector,
+          p.size ? p.size + " " + (p.size_unit || "") : ""].filter(Boolean).join(" · "))} · ${fmtRs(p.price)}</span>`
+          : '<span class="mut">This property is no longer available in your plan.</span>'}</span>
+        <button class="btn danger sm" data-unshort="${s.id}">Remove</button></div>`).join("")
+        || '<p class="mut">Your shortlist is empty.</p>'}</div>`;
+  const bindShort = () => document.querySelectorAll("[data-unshort]").forEach(b => b.onclick = async () => {
+    const r = await sb.from("shortlist").delete().eq("id", b.dataset.unshort);
+    if (r.error) return fail(r.error); refresh(); });
+
+  if (!cache.leads.length) {
+    $("#view").innerHTML = shortHtml +
+      `<div class="card"><p class="mut" style="margin:0">Add a lead first to use matching (Customer / Lead).</p></div>`;
+    bindShort();
+    return;
+  }
   const lead = cache.leads.find(l => l.id === matchLeadId) || cache.leads[0];
   matchLeadId = lead.id;
   const scored = cache.properties.map(p => ({ p, s: matchScore(lead, p) }))
     .sort((a, b) => b.s - a.s);
-  const short = cache.shortlist.map(s => ({ s, p: cache.properties.find(p => p.id === s.property_id) }))
-    .filter(x => x.p);
-  $("#view").innerHTML = `
+  $("#view").innerHTML = shortHtml + `
     <div class="card"><label>Select a lead</label>
       <select id="m-lead">${cache.leads.map(l =>
         `<option value="${l.id}" ${l.id === lead.id ? "selected" : ""}>${esc(l.name)} — ${esc([l.category, l.location].filter(Boolean).join(" · "))} (${fmtRs(l.budget_max)})</option>`).join("")}</select>
@@ -760,17 +782,10 @@ function vMatching() {
         <td>${fmtRs(p.price)}</td>
         <td><button class="btn ${inShort ? "" : "ghost"} sm" data-ms="${p.id}">
           ${inShort ? "★ Shortlisted" : "☆ Shortlist"}</button></td></tr>`; }).join("")}
-      </table></div>
-    <div class="card"><h3>My shortlist (${short.length})</h3>
-      ${short.map(({ s, p }) => `<div class="row spread" style="padding:6px 0;border-bottom:1px solid var(--line)">
-        <span>${esc(p.title || "Property")} <span class="mut">${fmtRs(p.price)}</span></span>
-        <button class="btn danger sm" data-unshort="${s.id}">Remove</button></div>`).join("")
-        || '<p class="mut">Your shortlist is empty.</p>'}</div>`;
+      </table></div>`;
   $("#m-lead").onchange = e => { matchLeadId = e.target.value; vMatching(); };
   document.querySelectorAll("[data-ms]").forEach(b => b.onclick = () => toggleShortlist(b.dataset.ms));
-  document.querySelectorAll("[data-unshort]").forEach(b => b.onclick = async () => {
-    const r = await sb.from("shortlist").delete().eq("id", b.dataset.unshort);
-    if (r.error) return fail(r.error); refresh(); });
+  bindShort();
 }
 
 /* ================= deals ================= */
