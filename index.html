@@ -22,6 +22,14 @@ padding:6px 14px;font-size:13px;font-weight:500;line-height:1.4;transition:backg
 .btn.ghost:hover{background:#f0f4f7}
 .btn.danger{background:#fff;color:var(--bad);border:1px solid #e5b4b0}
 .btn.danger:hover{background:#fdf0ef}
+.btn.solid-danger{background:#c0392b;color:#fff;border:1px solid #c0392b}
+.btn.solid-danger:hover{background:#a93226;border-color:#a93226}
+.btn:disabled{opacity:.6;cursor:default}
+.modal.confirm-modal{align-items:center;z-index:80}
+.modal .box.confirmbox{max-width:420px;padding:22px}
+.confirmbox h3{margin:0 0 8px;font-size:16px}
+.confirmbox p{margin:0;color:#36414c;font-size:13px;white-space:pre-line}
+.confirmbox .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
 .btn.sm{padding:3px 10px;font-size:12px}
 input,select,textarea{width:100%;padding:7px 10px;border:1px solid #d1d8dd;border-radius:6px;
 font:inherit;font-size:13px;background:#f8f9fa;color:var(--ink);transition:border-color .12s,box-shadow .12s,background .12s}
@@ -217,6 +225,30 @@ function toast(msg, ok = true) {
 }
 const fail = e => { console.error(e); toast(e.message || String(e), false); };
 
+/* Professional in-app confirmation box (ERPNext style) — browser ke
+   ugly "site says" alert()/confirm() popup kabhi nahi aayenge. */
+function confirmDialog({ title, message, confirmLabel = "Confirm", danger = false }) {
+  return new Promise(resolve => {
+    const wrap = document.createElement("div");
+    wrap.className = "modal confirm-modal";
+    wrap.innerHTML = `<div class="box confirmbox" role="alertdialog" aria-modal="true"
+        aria-label="${esc(title)}">
+      <h3>${esc(title)}</h3><p>${esc(message)}</p>
+      <div class="actions">
+        <button class="btn ghost" data-cancel>Cancel</button>
+        <button class="btn ${danger ? "solid-danger" : ""}" data-ok>${esc(confirmLabel)}</button>
+      </div></div>`;
+    document.body.appendChild(wrap);
+    const done = v => { document.removeEventListener("keydown", onKey); wrap.remove(); resolve(v); };
+    const onKey = e => { if (e.key === "Escape") done(false); };
+    document.addEventListener("keydown", onKey);
+    wrap.addEventListener("click", e => { if (e.target === wrap) done(false); });
+    wrap.querySelector("[data-cancel]").onclick = () => done(false);
+    wrap.querySelector("[data-ok]").onclick = () => done(true);
+    wrap.querySelector(danger ? "[data-cancel]" : "[data-ok]").focus();
+  });
+}
+
 /* ================= boot ================= */
 async function boot() {
   if (!window.SUPABASE_URL || !window.SUPABASE_ANON_KEY) {
@@ -284,22 +316,52 @@ async function start() {
   startPlanWatcher();
 }
 
-/* If the admin changes this user's plan while they are logged in, pick it
-   up automatically (tab focus + every 60s) and reload gated data — no
-   logout/login or hard-refresh needed. */
-let planWatcher = null;
+/* Auto-refresh: plan change (admin ne plan badla) aur naya data (property
+   add/edit/delete, lead, deal, shortlist waghera — chahe doosri device se
+   ho) khud aa jaye, page refresh kiye baghair. Tab focus + har 30 second
+   check hota hai; sirf tab re-render hota hai jab data asal mein badla ho,
+   aur user kuch type kar raha ho ya koi modal khula ho to uski screen
+   disturb nahi hoti — agli check par update lag jata hai. */
+let planWatcher = null, dataSignature = "";
+function cacheSig() {
+  try {
+    const { media, ...rest } = cache;
+    return JSON.stringify({ ...rest,
+      media: media.map(({ _signed_url, ...m }) => m),
+      plan: serverPlan, role: profile?.role, name: profile?.full_name });
+  } catch { return ""; }
+}
+function userIsBusy() {
+  if (document.querySelector(".modal")) return true;
+  const a = document.activeElement;
+  if (a && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName)) return true;
+  const msg = $("#w-msg");
+  if (msg && msg.value.trim()) return true;
+  return false;
+}
 function startPlanWatcher() {
   if (planWatcher) return;
+  dataSignature = cacheSig();
+  let checking = false;
   const check = async () => {
-    if (!user || !profile || document.hidden) return;
-    const before = serverPlan;
-    try { await loadProfile(); } catch { return; }
-    if (serverPlan && before && serverPlan !== before) {
-      await loadAll(); renderShell();
-      toast(`Your plan is now ${planLabel()}`);
-    }
+    if (!user || !profile || document.hidden || checking) return;
+    checking = true;
+    try {
+      const before = serverPlan;
+      await loadProfile();
+      const planChanged = serverPlan && before && serverPlan !== before;
+      await loadAll();
+      const sig = cacheSig();
+      if (sig !== dataSignature) {
+        if (userIsBusy() && !planChanged) return; /* type karte hue screen na badlo */
+        dataSignature = sig;
+        renderShell();
+        if (planChanged) toast(`Your plan is now ${planLabel()}`);
+      }
+    } catch { /* network hiccup — agli check par phir try hoga */ }
+    finally { checking = false; }
   };
-  planWatcher = setInterval(check, 60000);
+  planWatcher = setInterval(check, 30000);
   document.addEventListener("visibilitychange", check);
   window.addEventListener("focus", check);
 }
@@ -326,7 +388,7 @@ async function loadAll() {
 }
 const refresh = async () => {
   try { await loadProfile(); } catch (e) { console.warn("profile reload", e.message); }
-  await loadAll(); renderShell();
+  await loadAll(); dataSignature = cacheSig(); renderShell();
 };
 
 /* ================= auth ================= */
@@ -388,7 +450,10 @@ function renderShell() {
   document.querySelectorAll("#side nav button, #mobilenav button").forEach(b =>
     b.onclick = () => { view = b.dataset.v; $("#side").classList.remove("open"); renderShell(); });
   $("#burger").onclick = () => $("#side").classList.toggle("open");
-  $("#logout").onclick = () => sb.auth.signOut();
+  $("#logout").onclick = async () => {
+    if (await confirmDialog({ title: "Logout", confirmLabel: "Logout",
+      message: "Are you sure you want to logout?" })) sb.auth.signOut();
+  };
   document.querySelectorAll("[data-plans]").forEach(b => b.onclick = gotoPlans);
   render();
 }
@@ -451,11 +516,14 @@ async function crudSave(table, id, vals) {
                : await sb.from(table).insert({ ...vals, owner_id: user.id });
   if (r.error) throw r.error;
 }
-async function crudDelete(table, id) {
-  if (!confirm("Are you sure you want to delete this?")) return;
+async function crudDelete(table, id, label = "this record") {
+  const ok = await confirmDialog({ title: "Delete permanently?", danger: true,
+    confirmLabel: "Delete",
+    message: `"${label}" will be permanently deleted. This action cannot be undone.` });
+  if (!ok) return;
   const r = await sb.from(table).delete().eq("id", id);
   if (r.error) return fail(r.error);
-  toast("Deleted successfully"); refresh();
+  toast("Deleted successfully"); await refresh();
 }
 const isDone = f => String(f.status || "").toLowerCase() === "done";
 const empty = msg => `<div class="card mut">${msg}</div>`;
@@ -866,21 +934,24 @@ function propertyEditForm(pid) {
 async function deleteProperty(pid) {
   if (!isAdmin()) return;
   const p = cache.properties.find(x => x.id === pid);
-  if (!confirm(`Delete this property permanently?\n"${p?.title || "Property"}"`)) return;
+  const ok = await confirmDialog({ title: "Delete property?", danger: true,
+    confirmLabel: "Delete",
+    message: `"${p?.title || "Property"}" will be permanently deleted, along with its images and videos. This action cannot be undone.` });
+  if (!ok) return;
   const paths = mediaOf(pid).map(m => m.storage_path).filter(Boolean);
   if (paths.length) await sb.storage.from("property-media").remove(paths);
   const r = await sb.from("properties").delete().eq("id", pid).select("id");
   if (r.error) return fail(r.error);
   if (!r.data || !r.data.length)
     return toast("Property was NOT deleted — the database blocked it. Make sure you are signed in as Master Admin.", false);
-  toast("Property deleted"); refresh();
+  toast("Property deleted"); await refresh();
 }
 async function toggleShortlist(pid) {
   const ex = cache.shortlist.find(s => s.property_id === pid);
   const r = ex ? await sb.from("shortlist").delete().eq("id", ex.id)
                : await sb.from("shortlist").insert({ user_id: user.id, property_id: pid });
   if (r.error) return fail(r.error);
-  toast(ex ? "Removed from shortlist" : "Added to shortlist"); refresh();
+  toast(ex ? "Removed from shortlist" : "Added to shortlist"); await refresh();
 }
 function propDetail(pid) {
   const p = cache.properties.find(x => x.id === pid)
@@ -1029,13 +1100,15 @@ async function saveInboxProperty() {
         patch.lift_available = g("liftAvailable") === "Yes";
       if (!dupRow.price && price) patch.price = price;
       if (price && dupRow.price && price !== dupRow.price &&
-          confirm(`This property already exists: "${dupRow.title || ""}" (${fmtRs(dupRow.price)}).\n` +
-                  `Update the price to ${fmtRs(price)}?`)) patch.price = price;
+          await confirmDialog({ title: "Property already exists",
+            confirmLabel: "Update price",
+            message: `"${dupRow.title || "This property"}" is already in the inventory at ${fmtRs(dupRow.price)}.\nUpdate the price to ${fmtRs(price)}?` }))
+        patch.price = price;
       if (Object.keys(patch).length) {
         const u = await propertyWrite(x => sb.from("properties").update(x).eq("id", dupRow.id), patch);
         if (u.error) throw u.error;
         toast(patch.price ? "Duplicate found — existing property updated" : "Duplicate found — details completed");
-        return refresh();
+        await refresh(); return;
       }
       $("#w-err").textContent = "This property is already in the inventory — nothing was saved.";
       return;
@@ -1068,7 +1141,7 @@ async function saveInboxProperty() {
     }
     toast("Property saved to inventory");
     inboxFiles.forEach(f => URL.revokeObjectURL(f.url)); inboxFiles = [];
-    inboxParsed = null; refresh();
+    inboxParsed = null; await refresh();
   } catch (e) { $("#w-err").textContent = e.message || e; }
 }
 
@@ -1106,7 +1179,7 @@ function vLeads() {
   $("#l-add").onclick = () => leadForm();
   document.querySelectorAll("[data-e]").forEach(b => b.onclick = () =>
     leadForm(cache.leads.find(l => l.id === b.dataset.e)));
-  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("leads", b.dataset.d));
+  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("leads", b.dataset.d, cache.leads.find(l => l.id === b.dataset.d)?.name || "this lead"));
 }
 
 /* ================= followups ================= */
@@ -1137,8 +1210,8 @@ function vFollowups() {
   ], vals => crudSave("followups", null, { ...vals, status: "Pending" })); };
   document.querySelectorAll("[data-done]").forEach(b => b.onclick = async () => {
     const r = await sb.from("followups").update({ status: "Done" }).eq("id", b.dataset.done);
-    if (r.error) return fail(r.error); toast("Marked as done"); refresh(); });
-  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("followups", b.dataset.d));
+    if (r.error) return fail(r.error); toast("Marked as done"); await refresh(); });
+  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("followups", b.dataset.d, cache.followups.find(f => f.id === b.dataset.d)?.title || "this follow-up"));
 }
 
 /* ================= matching ================= */
@@ -1190,7 +1263,7 @@ function vMatching() {
     document.querySelectorAll("[data-unshort]").forEach(b => b.onclick = async () => {
       const r = await sb.from("shortlist").delete().eq("id", b.dataset.unshort);
       if (r.error) return fail(r.error);
-      toast("Removed from shortlist"); refresh(); });
+      toast("Removed from shortlist"); await refresh(); });
     bindPropCards();
   };
 
@@ -1259,10 +1332,10 @@ function vDeals() {
   $("#d-add").onclick = () => dealForm();
   document.querySelectorAll("[data-stage]").forEach(sel => sel.onchange = async () => {
     const r = await sb.from("deals").update({ stage: sel.value }).eq("id", sel.dataset.stage);
-    if (r.error) return fail(r.error); toast("Stage updated: " + sel.value); refresh(); });
+    if (r.error) return fail(r.error); toast("Stage updated: " + sel.value); await refresh(); });
   document.querySelectorAll("[data-e]").forEach(b => b.onclick = () =>
     dealForm(cache.deals.find(d => d.id === b.dataset.e)));
-  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("deals", b.dataset.d));
+  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("deals", b.dataset.d, cache.deals.find(d => d.id === b.dataset.d)?.title || "this deal"));
 }
 
 /* ================= dealers & commission ================= */
@@ -1284,7 +1357,7 @@ function vDealers() {
   $("#dl-add").onclick = () => form();
   document.querySelectorAll("[data-e]").forEach(b => b.onclick = () =>
     form(cache.dealers.find(d => d.id === b.dataset.e)));
-  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("dealers", b.dataset.d));
+  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("dealers", b.dataset.d, cache.dealers.find(d => d.id === b.dataset.d)?.name || "this dealer"));
 }
 function vCommission() {
   const due = cache.commissions.filter(c => c.status !== "paid");
@@ -1319,10 +1392,10 @@ function vCommission() {
   $("#c-add").onclick = () => form();
   document.querySelectorAll("[data-paid]").forEach(b => b.onclick = async () => {
     const r = await sb.from("commissions").update({ status: "paid", paid_at: new Date().toISOString() }).eq("id", b.dataset.paid);
-    if (r.error) return fail(r.error); toast("Marked as paid"); refresh(); });
+    if (r.error) return fail(r.error); toast("Marked as paid"); await refresh(); });
   document.querySelectorAll("[data-e]").forEach(b => b.onclick = () =>
     form(cache.commissions.find(c => c.id === b.dataset.e)));
-  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("commissions", b.dataset.d));
+  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => crudDelete("commissions", b.dataset.d, "this commission entry"));
 }
 
 /* ================= reports ================= */
@@ -1537,7 +1610,7 @@ function vSettings() {
       max_price_variance: Number($("#s-max-var").value) || 0 };
     const r = await sb.from("matching_config").upsert(vals, { onConflict: "user_id" });
     if (r.error) return fail(r.error);
-    toast("Weights saved successfully"); refresh();
+    toast("Weights saved successfully"); await refresh();
   };
 }
 
