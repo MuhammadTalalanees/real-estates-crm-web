@@ -192,5 +192,70 @@ for (const [msg, want] of [
   check("new: gas absent not listed", f.utilities === "Electricity, Water", f);
 }
 
+// 13) Real-style lambi details + price shorthand (Talal ki shikayat, 16 Dec)
+// Screenshot case: Gulistan-e-Johar apartment, price sirf "1.06" likha tha.
+{
+  const a = parseMessage(
+    "Apartment for Sale\nBlock 02 Gulistan-e-Johar, Main University Road\n" +
+    "2 bed lounge, lift available, bijli gas pani available\nDemand 1.06\n" +
+    "Waseem Bhai 0300-1234567").parsed;
+  check("real1: location poori Gulistan-e-Johar", a.location === "Gulistan-e-Johar", a);
+  check("real1: landmark Main University Road", a.landmark === "Main University Road", a);
+  check("real1: blockSector Block 02", a.blockSector === "Block 02", a);
+  check("real1: demand 1.06 = 10600000", a.price === 10600000, a);
+  check("real1: deal Sale", a.dealType === "Sale", a);
+  check("real1: lift Yes + utilities", a.liftAvailable === "Yes" && a.utilities === "Electricity, Gas, Water", a);
+  check("real1: owner Waseem + contact", a.ownerName === "Waseem" && a.contact === "0300-1234567", a);
+}
+{
+  // Sirf "106" lakh context mein, aur bare decimal bina demand word ke
+  const a = parseMessage("Flat for sale Gulistan Johar Block 5, price in lakh 106, contact 0321-5556667").parsed;
+  check("real2: 106 lakh context = 10600000", a.price === 10600000, a);
+  check("real2: Gulistan Johar variant = poora naam", a.location === "Gulistan-e-Johar", a);
+  const b = parseMessage("Apartment for sale, Block 02 Gulistan-e-Johar, Main University Road, 1.06, call 0300-1234567").parsed;
+  check("real2: bare 1.06 sale context = crore", b.price === 10600000, b);
+  const c = parseMessage("Plot for sale Scheme 33, dem 85, rabta 0333-1112223").parsed;
+  check("real2: dem 85 = 85 lakh", c.price === 8500000, c);
+}
+{
+  const a = parseMessage(
+    "DHA Karachi Phase 6, 500 sq yards residential plot for sale, near Khayaban-e-Ittehad, " +
+    "demand 12.5 crore, owner: Ahmed Raza, contact 0301-2345678").parsed;
+  check("real3: DHA plot price/size/sector", a.price === 125000000 && a.size === "500" && a.sector === "Phase 6", a);
+  check("real3: owner Ahmed Raza", a.ownerName === "Ahmed Raza", a);
+  const b = parseMessage("Bahria Town Karachi Precinct 11, 10 marla house for sale, final 2.8, contact 0345-9998887").parsed;
+  check("real4: final 2.8 = 2.8 crore", b.price === 28000000, b);
+  check("real4: house + precinct", b.category === "Houses" && b.blockSector === "Precinct 11", b);
+  const c = parseMessage("Ghar farokht hai North Nazimabad Block H, 240 gaz, qeemat ek crore chhe lakh, rabta 0300-7654321").parsed;
+  check("real5: ek crore chhe lakh = 10600000", c.price === 10600000, c);
+  check("real5: ghar=Houses, gaz=Sq Yards, farokht=Sale",
+    c.category === "Houses" && c.sizeUnit === "Sq. Yards" && c.dealType === "Sale", c);
+}
+{
+  const a = parseMessage(
+    "3 bed flat kiraye par, Al-Noor Residency, Gulshan-e-Iqbal Block 13-D, lift mojood hai, " +
+    "all utilities available, kiraya 85, dealer: Imran Sheikh 0322-4445556").parsed;
+  check("real6: rent 85 = 85000", a.price === 85000 && a.dealType === "Rent", a);
+  check("real6: building Al-Noor Residency", a.buildingName === "Al-Noor Residency", a);
+  check("real6: lift mojood = Yes, all utilities",
+    a.liftAvailable === "Yes" && a.utilities === "All utilities available", a);
+  check("real6: dealer Imran Sheikh", a.ownerName === "Imran Sheikh", a);
+  const b = parseMessage("Shop for sale Tariq Road, 400 sq ft, rate 45000 per sq ft, contact 0300-1119999").parsed;
+  check("real7: rate per sqft x size = total", b.price === 18000000, b);
+  const c = parseMessage("Shop for sale Tariq Road, rate 45000 per sq ft, contact 0300-1119999").parsed;
+  check("real7: rate bina size = price EMPTY (invent nahi)", c.price === null, c);
+}
+{
+  const a = parseMessage("Commercial plot Scheme 33, 200 sq yard, asking 1 crore 25 lakh, call 0331-2223334").parsed;
+  check("real8: 1 crore 25 lakh composite", a.price === 12500000, a);
+  const b = parseMessage("120 gaz plot for sale Surjani Town Sector 7-A, demand 85 lakh 50 hazar, contact 0312-3334445").parsed;
+  check("real9: 85 lakh 50 hazar composite", b.price === 8550000, b);
+  check("real9: sector 7-A", b.sector === "Sector 7-A", b);
+  const c = parseMessage("Office for rent Shahrah-e-Faisal, 1200 sq ft, rent Rs 1.5 lakh per month, lift available, contact 0302-5557778").parsed;
+  check("real10: office rent 1.5 lakh", c.price === 150000 && c.category === "Offices" && c.dealType === "Rent", c);
+  const d = parseMessage("Flat available hai, details call par milengi").parsed;
+  check("real11: adhoora message price/location EMPTY", d.price === null && d.location === "", d);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
