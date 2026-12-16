@@ -79,6 +79,18 @@ justify-content:center;padding:24px 12px;overflow:auto;z-index:50}
 width:100%;max-width:640px;box-shadow:0 8px 30px rgba(0,0,0,.12)}
 .modal .box h3{font-size:15px}
 .media img,.media video{max-width:100%;border-radius:8px;margin:6px 0;border:1px solid var(--line)}
+/* Property cards: har card apni natural height le — image wala lamba card
+   bina-image walon ko stretch na kare, warna wo khali baray lagte hain. */
+.propgrid{align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr))}
+.propgrid>.card,.propgrid>div>.card{margin-bottom:0}
+.propimg{position:relative;height:180px;margin:10px 0 2px;border-radius:8px;overflow:hidden;
+border:1px solid var(--line);background:#eef1f3}
+.propimg img{width:100%;height:100%;object-fit:cover;display:block}
+.propimg .imgcount{position:absolute;right:8px;bottom:8px;background:rgba(31,39,46,.72);
+color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;line-height:1.5}
+/* Detail popup mein bari image poori dikhe, card par sirf chhoti crop. */
+.modal .media img,.modal .media video{width:100%;height:auto;max-height:70vh;
+object-fit:contain;display:block;background:#f8f9fa}
 .score{font-weight:600}.score.ex{color:var(--ok)}.score.gd{color:var(--blue2)}
 .score.fr{color:var(--warn)}.score.wk{color:var(--mut)}
 #mobilenav{display:none}
@@ -86,7 +98,8 @@ width:100%;max-width:640px;box-shadow:0 8px 30px rgba(0,0,0,.12)}
 #mobilenav button{white-space:nowrap;background:#fff;border:1px solid #d1d8dd;border-radius:999px;padding:5px 12px;font-size:12px;color:#36414c}
 #mobilenav button.on{background:#e6f2fd;color:var(--blue2);font-weight:600;border-color:#bcd9f7}
 #side{position:fixed;z-index:40;height:100vh;overflow-y:auto;transform:translateX(-100%);transition:.2s}
-#side.open{transform:none;box-shadow:0 0 40px rgba(0,0,0,.18)}#burger{display:block}#main{padding:14px}}
+#side.open{transform:none;box-shadow:0 0 40px rgba(0,0,0,.18)}#burger{display:block}#main{padding:14px}
+.propimg{height:160px}}
 </style>
 </head>
 <body>
@@ -528,7 +541,7 @@ function vInventory() {
       <span class="mut">${list.length} properties ${effectivePlan() === "free"
         ? "— Free plan: 20 per day, contacts hidden"
         : effectivePlan() === "standard" ? "— Standard plan: 100 per day, videos on Premium" : ""}</span></div></div>
-    ${list.length ? `<div class="grid g2">${list.map(p => propCard(p, { adminActions: isAdmin() })).join("")}</div>`
+    ${list.length ? `<div class="grid g2 propgrid">${list.map(p => propCard(p, { adminActions: isAdmin() })).join("")}</div>`
                    : empty("No properties match these filters.")}`;
   $("#i-go").onclick = () => { invFilter = { q: $("#i-q").value, category: $("#i-cat").value,
     deal_type: $("#i-deal").value, status: $("#i-status").value,
@@ -540,7 +553,7 @@ function propCard(p, opts = {}) {
   const media = mediaOf(p.id);
   const imgs = media.filter(m => m.media_type !== "video" && mediaUrl(m));
   const vids = isPremium() ? media.filter(m => m.media_type === "video") : [];
-  return `<div class="card">
+  return `<div class="card propcard">
     <div class="row spread"><b>${esc(p.title || "Property")}</b>
       <span class="badge">${esc(p.status || "Available")}</span></div>
     <p class="mut" style="margin:6px 0">${esc([p.category, p.deal_type,
@@ -555,7 +568,8 @@ function propCard(p, opts = {}) {
       <span>${p.contact ? "📞 " + esc(p.contact)
         : canSeeContact() ? '<span class="mut">No contact provided</span>'
         : '<span class="lock">🔒 Contact available on Standard</span>'}</span></div>
-    ${imgs.slice(0,1).map(m => `<div class="media"><img loading="lazy" src="${esc(mediaUrl(m))}" alt=""></div>`).join("")}
+    ${imgs.length ? `<div class="propimg"><img loading="lazy" src="${esc(mediaUrl(imgs[0]))}" alt="">
+      ${imgs.length > 1 ? `<span class="imgcount">1/${imgs.length}</span>` : ""}</div>` : ""}
     ${!isPremium() && media.some(m => m.media_type === "video")
       ? '<p class="lock">🔒 Video available on the Premium plan</p>' : ""}
     <div class="row mt">
@@ -979,7 +993,7 @@ function vMatching() {
   // (plan ke hisab se), date, Detail aur Remove from shortlist.
   const shortHtml = `
     <h3 style="margin:0 0 12px;font-size:16px">My shortlist (${short.length})</h3>
-    ${short.length ? `<div class="grid g2" style="margin-bottom:16px">${short.map(({ s, p }) =>
+    ${short.length ? `<div class="grid g2 propgrid" style="margin-bottom:16px">${short.map(({ s, p }) =>
       p ? propCard(p, { shortlistId: s.id })
         : `<div class="card"><b>Property</b>
             <p class="mut" style="margin:6px 0">This property is no longer available in your plan.</p>
@@ -1012,7 +1026,7 @@ function vMatching() {
       budget ${cache.config.budget_weight}, features ${cache.config.features_weight}
       (change these in System Settings). Score 90+ Excellent · 75+ Good · 60+ Fair · otherwise Weak.</p></div>
     <h3 style="margin:0 0 12px;font-size:16px">Matched properties (${scored.length})</h3>
-    ${scored.length ? `<div class="grid g2">${scored.map(({ p, s }) => {
+    ${scored.length ? `<div class="grid g2 propgrid">${scored.map(({ p, s }) => {
         const [q, cls] = quality(s);
         return `<div><div class="row" style="margin-bottom:8px">
           <span class="score ${cls}">${s}</span><span class="mut">${q} match</span></div>
