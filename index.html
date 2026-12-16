@@ -316,7 +316,7 @@ function renderAuth(mode = "login") {
 function renderShell() {
   $("#app").innerHTML = `<div id="layout">
     <aside id="side"><h1>Real Estate CRM</h1><p class="sub">Master Inventory</p>
-      <nav>${MODULES.filter(([k]) => isAdmin() || (k !== "inbox" && k !== "users"))
+      <nav>${MODULES.filter(([k]) => isAdmin() || k !== "users")
         .map(([k, label]) =>
         `<button data-v="${k}" class="${view === k ? "on" : ""}">${label}</button>`).join("")}
       </nav>
@@ -332,7 +332,7 @@ function renderShell() {
       <div id="topbar"><div class="row"><button id="burger">☰</button>
         <h2 id="vtitle"></h2></div>
         <button class="badge ${badgeClass()}" data-plans title="View plans">${badgeLabel()}</button></div>
-      <div id="mobilenav">${MODULES.filter(([k]) => isAdmin() || (k !== "inbox" && k !== "users"))
+      <div id="mobilenav">${MODULES.filter(([k]) => isAdmin() || k !== "users")
         .map(([k, label]) => `<button data-v="${k}" class="${view === k ? "on" : ""}">${label}</button>`).join("")}</div>
       <div id="banner"></div><div id="view"></div>
     </main></div>`;
@@ -345,7 +345,7 @@ function renderShell() {
 }
 
 function render() {
-  if (!isAdmin() && (view === "inbox" || view === "users")) view = "dashboard";
+  if (!isAdmin() && view === "users") view = "dashboard";
   $("#vtitle").textContent = MODULES.find(m => m[0] === view)[1];
   const ep = effectivePlan();
   $("#banner").innerHTML = isAdmin() || (!trialActive() && ep === "premium") ? ""
@@ -583,10 +583,9 @@ function exportCsv(list) {
   a.download = "properties.csv"; a.click(); URL.revokeObjectURL(a.href);
 }
 
-/* ================= WhatsApp inbox (master admin) ================= */
+/* ================= WhatsApp inbox (all plans) ================= */
 let inboxParsed = null;
 function vInbox() {
-  if (!isAdmin()) { view = "inventory"; render(); return; }
   $("#view").innerHTML = `<div class="card">
     <label>Paste the WhatsApp message</label>
     <textarea id="w-msg" rows="5" placeholder="Example: 240 sq yards plot, Bahria Town Karachi, Precinct 12, demand 1.25 crore, contact 0300-1234567"></textarea>
@@ -648,7 +647,20 @@ async function saveInboxProperty() {
         .eq("fingerprint", fp).maybeSingle();
       dupRow = dup.data || null;
     }
+    if (!dupRow && !isAdmin()) {
+      const rpc = await sb.rpc("property_duplicate_exists", {
+        p_fingerprint: fp, p_size: candidate.size, p_category: candidate.category,
+        p_contact: candidate.contact, p_location: candidate.location });
+      if (!rpc.error && rpc.data === true) {
+        $("#w-err").textContent = "This property is already in the inventory — nothing was saved.";
+        return;
+      }
+    }
     if (dupRow) {
+      if (!isAdmin()) {
+        $("#w-err").textContent = "This property is already in the inventory — nothing was saved.";
+        return;
+      }
       const price = candidate.price;
       const patch = {};
       if (!dupRow.contact && candidate.contact) patch.contact = candidate.contact;
@@ -694,7 +706,11 @@ async function saveInboxProperty() {
     }
     toast("Property saved to inventory");
     inboxParsed = null; refresh();
-  } catch (e) { $("#w-err").textContent = e.message || e; }
+  } catch (e) {
+    $("#w-err").textContent = (e && (e.code === "23505" || /duplicate|unique/i.test(e.message || "")))
+      ? "This property is already in the inventory — nothing was saved."
+      : (e.message || e);
+  }
 }
 
 /* ================= leads ================= */

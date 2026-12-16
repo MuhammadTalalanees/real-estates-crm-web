@@ -561,6 +561,44 @@ revoke all on public.shortlisted_properties_for_me from public, anon;
 grant select on public.shortlisted_properties_for_me to authenticated;
 
 
+-- Duplicate check without exposing other users' property rows.
+create or replace function public.property_duplicate_exists(
+  p_fingerprint text,
+  p_size numeric,
+  p_category text,
+  p_contact text,
+  p_location text
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.properties pr
+    where (p_fingerprint is not null and pr.fingerprint = p_fingerprint)
+       or (
+         p_contact is not null and p_size is not null and p_category is not null
+         and pr.contact = p_contact
+         and pr.size = p_size
+         and lower(coalesce(pr.category, '')) = lower(p_category)
+         and (
+           p_location is null or pr.location is null
+           or lower(pr.location) like '%' || lower(p_location) || '%'
+           or lower(p_location) like '%' || lower(pr.location) || '%'
+         )
+       )
+  );
+$$;
+
+revoke all on function public.property_duplicate_exists(text, numeric, text, text, text)
+  from public, anon;
+grant execute on function public.property_duplicate_exists(text, numeric, text, text, text)
+  to authenticated;
+
+
 -- ============================================================================
 -- SECTION 5: ROW LEVEL SECURITY (RLS) — asal hifazat yahan hai
 -- Har table par RLS ON. Policy na mile to access band (default deny).
@@ -622,16 +660,34 @@ create policy profiles_delete on public.profiles
   using (public.is_master_admin());
 
 -- ----------------------------------------------------------------------------
--- properties policies — SAB SE SAKHT
--- Direct table sirf master_admin ke liye hai (parhna bhi, likhna bhi).
--- Subscriber direct query kare to use 0 rows milengi; us ka rasta sirf
--- properties_for_me view hai jahan gating hoti hai.
+-- properties policies
+-- WhatsApp Deal Inbox sab plans ke liye hai: har signed-in user property
+-- ADD kar sakta hai (created_by = khud), aur sirf apni add ki hui rows
+-- direct parh sakta hai. Update/delete sirf master_admin. Doosron ki
+-- properties dekhne ka rasta properties_for_me view hai jahan gating hoti hai.
 -- ----------------------------------------------------------------------------
 drop policy if exists properties_master_all on public.properties;
-create policy properties_master_all on public.properties
-  for all to authenticated
+drop policy if exists properties_select on public.properties;
+drop policy if exists properties_insert on public.properties;
+drop policy if exists properties_update on public.properties;
+drop policy if exists properties_delete on public.properties;
+
+create policy properties_select on public.properties
+  for select to authenticated
+  using (public.is_master_admin() or created_by = auth.uid());
+
+create policy properties_insert on public.properties
+  for insert to authenticated
+  with check (public.is_master_admin() or created_by = auth.uid());
+
+create policy properties_update on public.properties
+  for update to authenticated
   using (public.is_master_admin())
   with check (public.is_master_admin());
+
+create policy properties_delete on public.properties
+  for delete to authenticated
+  using (public.is_master_admin());
 
 -- ----------------------------------------------------------------------------
 -- property_media policies
@@ -639,7 +695,7 @@ create policy properties_master_all on public.properties
 --            videos sirf premium ko (trial/master bhi premium hain).
 --            (Free/standard ko locked property ki image bhi nahi milti, aur
 --            video row to bilkul nahi — chahe property aaj ki hi kyun na ho.)
---   likhna : sirf master_admin (APK se upload wahi karta hai)
+--   likhna : insert apni add ki hui property par har user; update/delete sirf master_admin
 -- ----------------------------------------------------------------------------
 drop policy if exists property_media_select on public.property_media;
 create policy property_media_select on public.property_media
@@ -653,10 +709,28 @@ create policy property_media_select on public.property_media
   );
 
 drop policy if exists property_media_write on public.property_media;
-create policy property_media_write on public.property_media
-  for all to authenticated
+drop policy if exists property_media_insert on public.property_media;
+drop policy if exists property_media_update on public.property_media;
+drop policy if exists property_media_delete on public.property_media;
+
+create policy property_media_insert on public.property_media
+  for insert to authenticated
+  with check (
+    public.is_master_admin()
+    or exists (
+      select 1 from public.properties pr
+      where pr.id = property_id and pr.created_by = auth.uid()
+    )
+  );
+
+create policy property_media_update on public.property_media
+  for update to authenticated
   using (public.is_master_admin())
   with check (public.is_master_admin());
+
+create policy property_media_delete on public.property_media
+  for delete to authenticated
+  using (public.is_master_admin());
 
 -- ----------------------------------------------------------------------------
 -- Apne-data wali tables: leads / deals / dealers / commissions
@@ -909,13 +983,20 @@ create policy property_media_objects_select on storage.objects
     and public.can_read_property_media_object(name)
   );
 
--- upload sirf master
+-- upload: master, ya apni add ki hui property ke folder mein har user
 drop policy if exists property_media_objects_insert on storage.objects;
 create policy property_media_objects_insert on storage.objects
   for insert to authenticated
   with check (
     bucket_id = 'property-media'
-    and public.is_master_admin()
+    and (
+      public.is_master_admin()
+      or exists (
+        select 1 from public.properties pr
+        where pr.created_by = auth.uid()
+          and name like 'properties/' || pr.id::text || '/%'
+      )
+    )
   );
 
 -- replace/rename sirf master
