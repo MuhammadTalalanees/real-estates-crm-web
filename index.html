@@ -1006,8 +1006,9 @@ function vUsers() {
     ${cache.profiles.map(p => { const stored = normalizePlan(p); return `<tr><td><b>${esc(p.full_name || "")}</b><br>
         <span class="mut">${esc(p.email || p.id)}</span></td>
       <td>${esc(p.role || "")}</td>
-      <td><span class="badge ${stored === "premium" ? "premium" : stored === "standard" ? "" : "cold"}">${storedPlanLabel(p)}</span>
-        ${trialActive(p) ? `<br><span class="badge premium" style="margin-top:4px">${trialLabel(p)}</span>` : ""}</td>
+      <td><span class="badge ${badgeClass(p)}">${badgeLabel(p)}</span>
+        ${stored !== "free" && effectivePlan(p) === "free" && !trialActive(p)
+          ? `<br><span class="mut" style="color:#b91c1c">${storedPlanLabel(p)} expired — access is Free. Save again with a future expiry.</span>` : ""}</td>
       <td>${fmtDate(p.plan_expiry)}${p.trial_ends_at
         ? `<br><span class="mut">Trial ends: ${fmtDate(p.trial_ends_at)}</span>` : ""}</td>
       <td>${p.id === user.id ? '<span class="mut">(you)</span>' : `<div class="row">
@@ -1033,7 +1034,10 @@ function vUsers() {
     if (plan !== "free" && expiry && new Date(expiry + "T23:59:59") < new Date())
       return toast("Expiry date is in the past — the plan would stay Free. Pick a future date or clear it for no expiry.", false);
     const payload = { plan,
-      plan_expiry: plan === "free" ? null : expiry,
+      // Expiry date ka matlab us din ke END tak access hai (Karachi time).
+      // Sirf date save karne se wo din ke start (midnight UTC) par expire
+      // ho jata tha: badge Premium, lekin access Free.
+      plan_expiry: plan === "free" || !expiry ? null : expiry + "T23:59:59+05:00",
       daily_limit: PLAN_LIMITS[plan], trial_ends_at: null };
     b.disabled = true; b.textContent = "Saving...";
     // .select() makes PostgREST return the updated row, so a silent
@@ -1057,6 +1061,8 @@ function vUsers() {
     const saved = normalizePlan(r.data[0]);
     if (saved !== plan)
       return toast(`Plan was NOT saved as ${plan} — database still shows ${saved}.`, false);
+    if (effectivePlan(r.data[0]) !== plan)
+      return toast(`Plan saved as ${storedPlanLabel(r.data[0])} but access is still Free — expiry date check karo.`, false);
     toast(`Plan saved: user is now on ${storedPlanLabel(r.data[0])}`);
     await refresh();
   });
