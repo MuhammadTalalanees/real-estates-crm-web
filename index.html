@@ -471,11 +471,44 @@ async function resolveMediaUrls() {
   cache.media.forEach(m => { m._signed_url = byPath[m.storage_path] || ""; });
 }
 function isShortlisted(pid) { return cache.shortlist.some(s => s.property_id === pid); }
+/* Combined "Block / Sector / Phase / Precinct" — new column, with the old
+   sector/block columns as fallback for rows saved before the migration. */
+const blockSectorOf = p => p.block_sector || [p.sector, p.block].filter(Boolean).join(", ");
+const sizeTextOf = p => p.size ? p.size + (p.size_unit ? " " + p.size_unit : "") : "";
+/* Size is ONE field in the UI ("240 Sq. Yards"); the unit is parsed out of
+   the text and stored internally — there is no separate Size Unit field. */
+function parseSizeInput(v, fallbackUnit) {
+  const t = String(v ?? "").trim();
+  if (!t) return { size: null, size_unit: null };
+  const m = t.match(/([\d.]+)\s*(.*)$/);
+  if (!m) return { size: null, size_unit: null };
+  const unitRaw = (m[2] || "").trim().toLowerCase();
+  const unit = /sq.*(yd|yard|gaz)|square yard/.test(unitRaw) ? "Sq. Yards"
+    : /sq.*(ft|feet)|square feet/.test(unitRaw) ? "Sq. Ft."
+    : /marla/.test(unitRaw) ? "Marla" : /kanal/.test(unitRaw) ? "Kanal"
+    : /acre/.test(unitRaw) ? "Acres" : (fallbackUnit || null);
+  return { size: Number(m[1]) || null, size_unit: unit };
+}
+const NEW_PROP_COLS = ["landmark", "block_sector", "utilities", "lift_available", "building_name"];
+/* Insert/update a property row. If the new-columns migration has not run
+   yet, retry once without the new columns (combined field goes to the old
+   sector column) so saving never breaks in between. */
+async function propertyWrite(run, row) {
+  let r = await run(row);
+  if (r.error && /landmark|block_sector|utilities|lift_available|building_name|schema cache|column/i.test(r.error.message || "")) {
+    const legacy = { ...row };
+    NEW_PROP_COLS.forEach(k => delete legacy[k]);
+    if (row.block_sector) { legacy.sector = row.block_sector; legacy.block = null; }
+    r = await run(legacy);
+    if (!r.error) toast("Saved. New fields will store once the database update is applied.");
+  }
+  return r;
+}
 
 function vInventory() {
   const f = invFilter;
   const list = cache.properties.filter(p =>
-    (!f.q || JSON.stringify([p.title, p.location, p.sector, p.block]).toLowerCase().includes(f.q.toLowerCase())) &&
+    (!f.q || JSON.stringify([p.title, p.location, blockSectorOf(p), p.landmark, p.building_name]).toLowerCase().includes(f.q.toLowerCase())) &&
     (!f.category || p.category === f.category) && (!f.deal_type || p.deal_type === f.deal_type) &&
     (!f.status || p.status === f.status) &&
     (!f.maxPrice || (p.price != null && p.price <= Number(f.maxPrice))) &&
@@ -484,7 +517,7 @@ function vInventory() {
     `<option ${o === val ? "selected" : ""}>${o}</option>`).join("")}</select>`;
   $("#view").innerHTML = `
     <div class="card"><div class="grid g3">
-      <div><label>Search (location / sector / block)</label><input id="i-q" value="${esc(f.q)}"></div>
+      <div><label>Search (location / block / landmark / building)</label><input id="i-q" value="${esc(f.q)}"></div>
       <div><label>Category</label>${sel("i-cat", CATEGORIES, f.category)}</div>
       <div><label>Deal type</label>${sel("i-deal", ["Sale","Rent"], f.deal_type)}</div>
       <div><label>Status</label>${sel("i-status", STATUSES, f.status)}</div>
@@ -495,7 +528,7 @@ function vInventory() {
       <span class="mut">${list.length} properties ${effectivePlan() === "free"
         ? "— Free plan: 20 per day, contacts hidden"
         : effectivePlan() === "standard" ? "— Standard plan: 100 per day, videos on Premium" : ""}</span></div></div>
-    ${list.length ? `<div class="grid g2">${list.map(p => propCard(p)).join("")}</div>`
+    ${list.length ? `<div class="grid g2">${list.map(p => propCard(p, { adminActions: isAdmin() })).join("")}</div>`
                    : empty("No properties match these filters.")}`;
   $("#i-go").onclick = () => { invFilter = { q: $("#i-q").value, category: $("#i-cat").value,
     deal_type: $("#i-deal").value, status: $("#i-status").value,
@@ -511,8 +544,13 @@ function propCard(p, opts = {}) {
     <div class="row spread"><b>${esc(p.title || "Property")}</b>
       <span class="badge">${esc(p.status || "Available")}</span></div>
     <p class="mut" style="margin:6px 0">${esc([p.category, p.deal_type,
-      p.size ? p.size + " " + (p.size_unit || "") : "", p.location, p.sector, p.block,
-      p.facing ? p.facing + " facing" : "", p.corner ? "Corner" : ""].filter(Boolean).join(" · "))}</p>
+      sizeTextOf(p), p.building_name, p.location, blockSectorOf(p),
+      p.landmark ? "Near " + p.landmark : ""].filter(Boolean).join(" · "))}</p>
+    ${[p.utilities, p.lift_available === true ? "Lift available"
+        : p.lift_available === false ? "No lift" : ""].filter(Boolean).length
+      ? `<p class="mut" style="margin:0 0 6px">${esc([p.utilities,
+          p.lift_available === true ? "Lift available"
+          : p.lift_available === false ? "No lift" : ""].filter(Boolean).join(" · "))}</p>` : ""}
     <div class="row spread"><span class="stat" style="font-size:20px">${fmtRs(p.price)}</span>
       <span>${p.contact ? "📞 " + esc(p.contact)
         : canSeeContact() ? '<span class="mut">No contact provided</span>'
@@ -527,11 +565,68 @@ function propCard(p, opts = {}) {
         : `<button class="btn ${isShortlisted(p.id) ? "" : "ghost"} sm" data-short="${p.id}">
         ${isShortlisted(p.id) ? "★ Shortlisted" : "☆ Shortlist"}</button>`}
       <span class="mut">Added ${fmtDate(p.created_at)}${vids.length ? " · 🎬 video" : ""}</span>
+      ${opts.adminActions ? `<button class="btn ghost sm" data-edit-prop="${p.id}">Edit</button>
+      <button class="btn danger sm" data-del-prop="${p.id}">Delete</button>` : ""}
     </div></div>`;
 }
 function bindPropCards() {
   document.querySelectorAll("[data-short]").forEach(b => b.onclick = () => toggleShortlist(b.dataset.short));
   document.querySelectorAll("[data-detail]").forEach(b => b.onclick = () => propDetail(b.dataset.detail));
+  if (isAdmin()) {
+    document.querySelectorAll("[data-edit-prop]").forEach(b => b.onclick = () => propertyEditForm(b.dataset.editProp));
+    document.querySelectorAll("[data-del-prop]").forEach(b => b.onclick = () => deleteProperty(b.dataset.delProp));
+  }
+}
+/* Edit / Delete in Property Inventory — Master Admin only (buttons are not
+   rendered for other plans, and database RLS allows writes to master only). */
+function propertyEditForm(pid) {
+  if (!isAdmin()) return;
+  const p = cache.properties.find(x => x.id === pid)
+    || cache.shortlistProperties.find(x => x.id === pid); if (!p) return;
+  modal("Edit property", [
+    { k: "title", label: "Title", value: p.title },
+    { k: "category", label: "Category", value: p.category },
+    { k: "deal_type", label: "Deal type", type: "select", options: ["", "Sale", "Rent"], value: p.deal_type || "" },
+    { k: "location", label: "Location", value: p.location },
+    { k: "block_sector", label: "Block / Sector / Phase / Precinct", value: blockSectorOf(p) },
+    { k: "landmark", label: "Landmark (near)", value: p.landmark },
+    { k: "building_name", label: "Building Name / Number", value: p.building_name },
+    { k: "size_text", label: "Size (e.g. 240 Sq. Yards / 10 Marla)", value: sizeTextOf(p) },
+    { k: "price", label: "Price (Rs)", type: "number", value: p.price },
+    { k: "contact", label: "Contact", value: p.contact },
+    { k: "utilities", label: "Utilities Available", value: p.utilities },
+    { k: "lift_available", label: "Lift Available", type: "select",
+      options: [["", "—"], ["Yes", "Yes"], ["No", "No"]],
+      value: p.lift_available === true ? "Yes" : p.lift_available === false ? "No" : "" },
+    { k: "status", label: "Status", type: "select", options: STATUSES, value: p.status || "Available" },
+    { k: "owner_name", label: "Owner name (optional)", value: p.owner_name },
+    { k: "maps_url", label: "Maps URL (optional)", value: p.maps_url },
+    { k: "notes", label: "Notes (visible to all plans — do not add contact numbers)", type: "textarea", value: p.notes },
+  ], async vals => {
+    const { size_text, ...rest } = vals;
+    const row = { ...rest, ...parseSizeInput(size_text, p.size_unit),
+      lift_available: vals.lift_available === "Yes" ? true
+        : vals.lift_available === "No" ? false : null,
+      sector: vals.block_sector || null, block: null,
+      updated_at: new Date().toISOString() };
+    const r = await propertyWrite(
+      x => sb.from("properties").update(x).eq("id", pid).select("id"), row);
+    if (r.error) throw r.error;
+    if (!r.data || !r.data.length)
+      throw new Error("Property was NOT updated — the database blocked it. Make sure you are signed in as Master Admin.");
+  }, "Save changes");
+}
+async function deleteProperty(pid) {
+  if (!isAdmin()) return;
+  const p = cache.properties.find(x => x.id === pid);
+  if (!confirm(`Delete this property permanently?\n"${p?.title || "Property"}"`)) return;
+  const paths = mediaOf(pid).map(m => m.storage_path).filter(Boolean);
+  if (paths.length) await sb.storage.from("property-media").remove(paths);
+  const r = await sb.from("properties").delete().eq("id", pid).select("id");
+  if (r.error) return fail(r.error);
+  if (!r.data || !r.data.length)
+    return toast("Property was NOT deleted — the database blocked it. Make sure you are signed in as Master Admin.", false);
+  toast("Property deleted"); refresh();
 }
 async function toggleShortlist(pid) {
   const ex = cache.shortlist.find(s => s.property_id === pid);
@@ -548,9 +643,12 @@ function propDetail(pid) {
   wrap.innerHTML = `<div class="box"><div class="row spread"><h3 style="margin:0">${esc(p.title || "Property")}</h3>
     <button class="btn ghost sm" data-x>✕</button></div>
     <table>${[["Category",p.category],["Deal type",p.deal_type],["Status",p.status],
-      ["Location",p.location],["Sector / Phase",p.sector],["Block",p.block],
-      ["Size",p.size ? p.size + " " + (p.size_unit || "") : ""],["Price",fmtRs(p.price)],
-      ["Facing",p.facing],["Corner",p.corner ? "Yes" : ""],
+      ["Building Name / Number",p.building_name],
+      ["Location",p.location],["Block / Sector / Phase / Precinct",blockSectorOf(p)],
+      ["Landmark",p.landmark ? "Near " + p.landmark : ""],
+      ["Size",sizeTextOf(p)],["Price",fmtRs(p.price)],
+      ["Utilities Available",p.utilities],
+      ["Lift Available",p.lift_available === true ? "Yes" : p.lift_available === false ? "No" : ""],
       ["Contact",p.contact || (canSeeContact() ? "Not provided"
         : "🔒 Hidden on the Free plan — contact available on Standard")],
       ["Owner",p.owner_name || ""],
@@ -574,10 +672,13 @@ function propDetail(pid) {
   wrap.querySelector("#d-short").onclick = () => { wrap.remove(); toggleShortlist(pid); };
 }
 function exportCsv(list) {
-  const cols = ["title","category","deal_type","location","sector","block","size","size_unit",
-    "price","status","facing","corner","contact","created_at"];
+  const cols = ["title","category","deal_type","location","block_sector","landmark",
+    "building_name","size","price","status","utilities","lift_available","contact","created_at"];
   const csv = [cols.join(",")].concat(list.map(p => cols.map(c =>
-    `"${String(p[c] ?? "").replace(/"/g, '""')}"`).join(","))).join("\n");
+    `"${String((c === "block_sector" ? blockSectorOf(p)
+      : c === "size" ? sizeTextOf(p)
+      : c === "lift_available" ? (p.lift_available === true ? "Yes" : p.lift_available === false ? "No" : "")
+      : p[c]) ?? "").replace(/"/g, '""')}"`).join(","))).join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
   a.download = "properties.csv"; a.click(); URL.revokeObjectURL(a.href);
@@ -607,9 +708,16 @@ function vInbox() {
       <span class="mut">— please review and edit the fields before saving.</span></p>
       <div class="grid g3">
         ${F("title","Title")}${F("category","Category")}${F("dealType","Deal type (Sale/Rent)")}
-        ${F("location","Location")}${F("sector","Sector / Phase / Precinct")}${F("block","Block")}
-        ${F("size","Size")}${F("sizeUnit","Size unit")}${F("price","Price (Rs)","number")}
-        ${F("contact","Contact")}${F("facing","Facing")}${F("corner","Corner")}
+        ${F("location","Location")}${F("blockSector","Block / Sector / Phase / Precinct")}${F("landmark","Landmark (near)")}
+        ${F("buildingName","Building Name / Number")}
+        <div><label>Size (e.g. 240 Sq. Yards / 10 Marla)</label>
+          <input id="w-size" value="${esc([parsed.size, parsed.sizeUnit].filter(Boolean).join(" "))}"></div>
+        ${F("price","Price (Rs)","number")}
+        ${F("contact","Contact")}${F("utilities","Utilities Available")}
+        <div><label>Lift Available</label><select id="w-liftAvailable">
+          <option value="" ${!parsed.liftAvailable ? "selected" : ""}>—</option>
+          <option ${parsed.liftAvailable === "Yes" ? "selected" : ""}>Yes</option>
+          <option ${parsed.liftAvailable === "No" ? "selected" : ""}>No</option></select></div>
         <div><label>Status</label><select id="w-status">${STATUSES.map(s => `<option>${s}</option>`).join("")}</select></div>
         <div><label>Owner name (optional)</label><input id="w-owner_name"></div>
         <div><label>Maps URL (optional)</label><input id="w-maps_url"></div>
@@ -627,8 +735,9 @@ async function saveInboxProperty() {
   const msg = $("#w-msg").value, group = $("#w-group").value.trim(), sender = $("#w-sender").value.trim();
   $("#w-err").textContent = "Saving…";
   try {
-    const candidate = { location: g("location"), sector: g("sector"), block: g("block"),
-      size: g("size") ? Number(g("size")) : null, sizeUnit: g("sizeUnit"),
+    const sizeParsed = parseSizeInput(g("size"), inboxParsed?.sizeUnit);
+    const candidate = { location: g("location"), sector: g("blockSector"), block: null,
+      size: sizeParsed.size, sizeUnit: sizeParsed.size_unit,
       category: g("category"), dealType: g("dealType"),
       price: g("price") ? Number(g("price")) : null, contact: g("contact") };
     const fp = await fingerprint(msg, group, sender, candidate);
@@ -637,14 +746,14 @@ async function saveInboxProperty() {
     let dupRow = null;
     if (hasIdentity(candidate)) {
       const q = await sb.from("properties")
-        .select("id,title,price,contact,location,sector,block,size,size_unit,category,deal_type")
+        .select("*")
         .eq("size", candidate.size).eq("category", candidate.category);
       if (q.error) throw q.error;
       dupRow = (q.data || []).map(r => ({ ...r, sizeUnit: r.size_unit, dealType: r.deal_type }))
         .find(r => isSameProperty(candidate, r)) || null;
     }
     if (!dupRow) {
-      const dup = await sb.from("properties").select("id,title,price,contact,sector,block,deal_type")
+      const dup = await sb.from("properties").select("*")
         .eq("fingerprint", fp).maybeSingle();
       dupRow = dup.data || null;
     }
@@ -655,14 +764,19 @@ async function saveInboxProperty() {
       // Correct a wrongly-stored Rent when the repost is clearly a sale.
       if (candidate.dealType === "Sale" && (dupRow.deal_type || dupRow.dealType) === "Rent")
         patch.deal_type = "Sale";
-      if (!dupRow.sector && candidate.sector) patch.sector = candidate.sector;
-      if (!dupRow.block && candidate.block) patch.block = candidate.block;
+      if (!blockSectorOf(dupRow) && g("blockSector")) {
+        patch.block_sector = g("blockSector"); patch.sector = g("blockSector"); patch.block = null; }
+      if (!dupRow.landmark && g("landmark")) patch.landmark = g("landmark");
+      if (!dupRow.building_name && g("buildingName")) patch.building_name = g("buildingName");
+      if (!dupRow.utilities && g("utilities")) patch.utilities = g("utilities");
+      if (dupRow.lift_available == null && g("liftAvailable"))
+        patch.lift_available = g("liftAvailable") === "Yes";
       if (!dupRow.price && price) patch.price = price;
       if (price && dupRow.price && price !== dupRow.price &&
           confirm(`This property already exists: "${dupRow.title || ""}" (${fmtRs(dupRow.price)}).\n` +
                   `Update the price to ${fmtRs(price)}?`)) patch.price = price;
       if (Object.keys(patch).length) {
-        const u = await sb.from("properties").update(patch).eq("id", dupRow.id);
+        const u = await propertyWrite(x => sb.from("properties").update(x).eq("id", dupRow.id), patch);
         if (u.error) throw u.error;
         toast(patch.price ? "Duplicate found — existing property updated" : "Duplicate found — details completed");
         return refresh();
@@ -671,15 +785,18 @@ async function saveInboxProperty() {
       return;
     }
     const row = { title: g("title"), category: g("category"), deal_type: g("dealType"),
-      location: g("location"), sector: g("sector"), block: g("block"),
-      size: g("size") ? Number(g("size")) : null, size_unit: g("sizeUnit"),
+      location: g("location"), block_sector: g("blockSector"),
+      sector: g("blockSector"), block: null,
+      landmark: g("landmark"), building_name: g("buildingName"),
+      utilities: g("utilities"),
+      lift_available: g("liftAvailable") ? g("liftAvailable") === "Yes" : null,
+      size: sizeParsed.size, size_unit: sizeParsed.size_unit,
       price: g("price") ? Number(g("price")) : null, contact: g("contact"),
-      owner_name: g("owner_name"), facing: g("facing"),
-      corner: g("corner") ? true : null, status: $("#w-status").value,
+      owner_name: g("owner_name"), status: $("#w-status").value,
       source_group: group || null, original_message: msg,
       fingerprint: fp, maps_url: g("maps_url"), notes: g("notes"),
       created_by: user.id };
-    const ins = await sb.from("properties").insert(row).select().single();
+    const ins = await propertyWrite(x => sb.from("properties").insert(x).select().single(), row);
     if (ins.error) throw ins.error;
     // media upload -> Storage bucket 'property-media' + property_media rows
     for (const file of $("#w-files").files) {
@@ -705,15 +822,15 @@ function leadForm(l = {}) {
     { k: "category", label: "Category", type: "select", options: ["", ...CATEGORIES], value: l.category },
     { k: "location", label: "Location", value: l.location },
     { k: "budget_max", label: "Budget max (Rs)", type: "number", value: l.budget_max },
-    { k: "size", label: "Size", type: "number", value: l.size },
-    { k: "size_unit", label: "Size unit", type: "select",
-      options: ["", "Sq. Yards", "Sq. Ft.", "Marla", "Kanal", "Acres"], value: l.size_unit },
+    { k: "size_text", label: "Size (e.g. 240 Sq. Yards / 10 Marla)",
+      value: l.size ? l.size + (l.size_unit ? " " + l.size_unit : "") : "" },
     { k: "requirement_type", label: "Requirement type", type: "select", options: ["", "Buy", "Rent"], value: l.requirement_type || "" },
     { k: "source", label: "Source", value: l.source },
     { k: "priority", label: "Priority", type: "select", options: ["Hot", "Warm", "Cold"], value: l.priority || "Warm" },
     { k: "status", label: "Status", type: "select",
       options: ["New", "Contacted", "Site Visit", "Negotiation", "Closed", "Lost"], value: l.status || "New" },
-  ], vals => crudSave("leads", l.id, vals));
+  ], vals => { const { size_text, ...rest } = vals;
+    return crudSave("leads", l.id, { ...rest, ...parseSizeInput(size_text, l.size_unit) }); });
 }
 function vLeads() {
   $("#view").innerHTML = `<div class="row spread" style="margin-bottom:12px">
@@ -771,7 +888,7 @@ function matchScore(lead, p) {
   const w = cache.config;
   const total = (w.location_weight + w.size_weight + w.budget_weight + w.features_weight) || 100;
   let loc = 0, size = 0, budget = 0, feat = 0;
-  const hay = [p.location, p.sector, p.block, p.title].filter(Boolean).join(" ").toLowerCase();
+  const hay = [p.location, blockSectorOf(p), p.landmark, p.building_name, p.title].filter(Boolean).join(" ").toLowerCase();
   if (lead.location) loc = hay.includes(lead.location.toLowerCase()) ? 1
     : lead.location.toLowerCase().split(/\s+/).some(t => t.length > 2 && hay.includes(t)) ? 0.5 : 0;
   const ls = parseFloat(lead.size), ps = parseFloat(p.size);
@@ -779,7 +896,8 @@ function matchScore(lead, p) {
   if (lead.budget_max && p.price) budget = p.price <= lead.budget_max ? 1
     : Math.max(0, 1 - (p.price - lead.budget_max) / lead.budget_max);
   const req = (lead.requirement_type || "").toLowerCase();
-  const feats = [p.category, p.facing, p.corner ? "Corner" : "", p.deal_type].filter(Boolean);
+  const feats = [p.category, p.deal_type, p.utilities,
+    p.lift_available === true ? "Lift" : ""].filter(Boolean);
   feat = feats.length ? feats.filter(x => req.includes(String(x).toLowerCase().split(" ")[0]) ||
     (lead.category && x === lead.category)).length / feats.length : 0;
   if (lead.category && p.category === lead.category) feat = Math.max(feat, 0.7);

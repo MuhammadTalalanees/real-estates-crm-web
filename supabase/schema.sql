@@ -103,10 +103,18 @@ create table if not exists public.properties (
   maps_url         text,
   notes            text,            -- NOTE: notes mein contact number na likho,
                                     -- ye free/standard users ko bhi dikhta hai
+  landmark         text,            -- near landmark (sab plans ko visible)
+  block_sector     text,            -- combined Block / Sector / Phase / Precinct
+  utilities        text,            -- utilities available (jo mention ho wahi)
+  lift_available   boolean,         -- Yes/No; null = mention nahi hua
+  building_name    text,            -- Building Name / Number
   created_by       uuid references public.profiles (id) on delete set null,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now()
 );
+
+-- Purane live database par naye columns ke liye
+-- migration-property-fields.sql chalana hai.
 
 -- ----------------------------------------------------------------------------
 -- property_media: property ki images/videos. Asli file Storage bucket
@@ -506,7 +514,12 @@ select
   r.notes,
   r.created_by,
   r.created_at,
-  r.updated_at
+  r.updated_at,
+  r.landmark,
+  r.block_sector,
+  r.utilities,
+  r.lift_available,
+  r.building_name
 from ranked r
 cross join me
 where me.uid is not null
@@ -552,7 +565,12 @@ select
   pr.created_at,
   pr.updated_at,
   s.id         as shortlist_id,
-  s.created_at as shortlisted_at
+  s.created_at as shortlisted_at,
+  pr.landmark,
+  pr.block_sector,
+  pr.utilities,
+  pr.lift_available,
+  pr.building_name
 from public.shortlist s
 join public.properties pr on pr.id = s.property_id
 where s.user_id = auth.uid();

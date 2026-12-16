@@ -13,8 +13,9 @@ const AREAS = ["Bahria Town Karachi", "Bahria Town", "DHA Karachi", "DHA",
 export function parseMessage(text) {
   const t = " " + (text || "").toLowerCase() + " ";
   const out = { title: "", category: "", dealType: "", location: "",
-    sector: "", block: "", size: "", sizeUnit: "", price: null, contact: "",
-    facing: "", corner: "" };
+    sector: "", block: "", blockSector: "", landmark: "", buildingName: "",
+    utilities: "", liftAvailable: "", size: "", sizeUnit: "", price: null,
+    contact: "" };
 
   const catMap = [
     ["Commercial Plots", /commercial\s+plot/],
@@ -55,6 +56,65 @@ export function parseMessage(text) {
   if (m) out.sector = m[1][0].toUpperCase() + m[1].slice(1) + " " + m[2].toUpperCase();
   m = t.match(/\bblock\s*[- ]?([a-z0-9]+)\b/);
   if (m) out.block = "Block " + m[1].toUpperCase();
+  // One combined field in the UI: "Block / Sector / Phase / Precinct".
+  out.blockSector = [out.sector, out.block].filter(Boolean).join(", ");
+
+  // Landmark: only when the message says near/opposite/landmark etc.
+  // Capture from the original text so the name keeps its spelling.
+  const orig = text || "";
+  m = orig.match(/\blandmark\s*[:\-]\s*([^,.;\n]+)/i)
+    || orig.match(/\b(?:near|nearby|opposite|adjacent to|next to|qareeb|samne|saamne)\s+(?:the\s+)?([^,.;\n]+)/i);
+  if (m) {
+    let lm = m[1].trim()
+      .replace(/\s+(demand|price|asking|rent|kiraya|contact|call|rabta)\b.*$/i, "")
+      .replace(/\s+$/, "").trim();
+    if (lm && lm.length <= 80 && !/^(sale|rent|available)$/i.test(lm))
+      out.landmark = lm.replace(/^\w/, c => c.toUpperCase());
+  }
+
+  // Building name / number: "building name: X", "Building No. 12",
+  // "Tower 3", or a named "... Tower/Plaza/Residency/Heights/Building".
+  m = orig.match(/\bbuilding\s*(?:name)?\s*[:\-]\s*([^,.;\n]+)/i)
+    || orig.match(/\bbuilding\s*(?:no\.?|number|#)\s*([a-z0-9\-]+)/i)
+    || orig.match(/\btower\s*(?:no\.?|number|#)?\s*([a-z0-9\-]+)/i)
+    || orig.match(/\b([A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*){0,3}\s+(?:Tower|Plaza|Residency|Heights|Building|Apartments|Arcade))\b/);
+  if (m) {
+    let b = m[1].trim().replace(/\s+(demand|price|rent|contact)\b.*$/i, "").trim();
+    if (/^building\s*(?:no|number|#)/i.test(m[0])) b = "Building " + b.toUpperCase();
+    else if (/^tower\b/i.test(m[0]) && !/tower/i.test(b)) b = "Tower " + b.toUpperCase();
+    if (b && b.length <= 80) out.buildingName = b;
+  }
+
+  // Lift: clear yes/no only; not mentioned stays EMPTY.
+  if (/\b(no lift|without lift|lift\s*(?:nahi|nahin|not available|unavailable))\b/.test(t))
+    out.liftAvailable = "No";
+  else if (/\b(lift available|lift hai|with lift|lift facility|lift\s*[:\-]\s*(?:yes|available|hai))\b/.test(t))
+    out.liftAvailable = "Yes";
+
+  // Utilities: all-utilities mention, or the specific ones named
+  // (a utility said to be absent is not listed).
+  if (/\b(all utilities|tamam utilities|utilities available|utilities\s*[:\-]\s*available)\b/.test(t))
+    out.utilities = "All utilities available";
+  else {
+    const utils = [];
+    const utilMap = [["Electricity", /\b(bijli|electricity|electric)\b/],
+      ["Gas", /\bgas\b/], ["Water", /\b(pani|water)\b/],
+      ["Sewerage", /\bsewerage\b/], ["Generator", /\bgenerator\b/]];
+    for (const [label, r] of utilMap) {
+      const mm = t.match(r);
+      if (!mm) continue;
+      const around = t.slice(Math.max(0, mm.index - 18), mm.index + mm[0].length + 18);
+      if (/\b(no|nahi|nahin|not|without)\b[^,.;]{0,14}$/.test(t.slice(Math.max(0, mm.index - 18), mm.index))
+          || new RegExp("^" + mm[0] + "\\s*(nahi|nahin|not available|unavailable)\\b").test(t.slice(mm.index)))
+        continue;
+      if (around) utils.push(label);
+    }
+    // Only call it utilities when at least two are named together, or the
+    // message frames them as utilities/facilities — a lone "gas" in some
+    // other sense must not invent a utilities value.
+    if (utils.length >= 2 || (utils.length === 1 && /\b(utilit|facilit|sahulat|sahoolat)/.test(t)))
+      out.utilities = utils.join(", ");
+  }
 
   const sizeMap = [
     [/(\d+(?:\.\d+)?)\s*(sq\.?\s*(?:yd|yard|yards|gaz)|square yards?)/, "Sq. Yards"],
@@ -83,16 +143,12 @@ export function parseMessage(text) {
   m = (text || "").match(/(?:\+92|0)3\d{2}[- ]?\d{7}/);
   if (m) out.contact = m[0];
 
-  m = t.match(/\b(north|south|east|west)[- ]?facing\b/) || t.match(/\bfacing\s*[:\-]?\s*(north|south|east|west)\b/);
-  if (m) out.facing = m[1][0].toUpperCase() + m[1].slice(1);
-  if (/\bcorner\b/.test(t)) out.corner = "Corner";
 
   const parts = [];
   if (out.size) parts.push(out.size + " " + out.sizeUnit);
   if (out.category) parts.push(out.category.replace(/s$/, ""));
   if (out.location) parts.push(out.location);
-  if (out.sector) parts.push(out.sector);
-  if (out.block) parts.push(out.block);
+  if (out.blockSector) parts.push(out.blockSector);
   out.title = parts.join(", ");
 
   const fields = [out.category, out.dealType, out.location, out.size,

@@ -21,7 +21,8 @@ function check(name, cond, detail) {
   check("full: size", p.size === "240" && p.sizeUnit === "Sq. Yards", p);
   check("full: price 1.25 crore", p.price === 12500000, p);
   check("full: contact", p.contact === "0300-1234567", p);
-  check("full: facing/corner", p.facing === "West" && p.corner === "Corner", p);
+  check("full: blockSector combined", p.blockSector === "Precinct 12, Block C", p);
+  check("full: no facing/corner fields", !("facing" in p) && !("corner" in p), p);
   check("full: confidence 1", confidence === 1, confidence);
 }
 
@@ -34,7 +35,8 @@ function check(name, cond, detail) {
   check("adhoora: size EMPTY", p.size === "" && p.sizeUnit === "", p);
   check("adhoora: price null", p.price === null, p);
   check("adhoora: contact EMPTY", p.contact === "", p);
-  check("adhoora: facing/corner EMPTY", p.facing === "" && p.corner === "", p);
+  check("adhoora: landmark/building/utilities/lift EMPTY",
+    p.landmark === "" && p.buildingName === "" && p.utilities === "" && p.liftAvailable === "", p);
 }
 
 // 3) Rent — kiraya lakh mein
@@ -165,6 +167,29 @@ for (const [msg, want] of [
   check("deal: kiraya = Rent", d.dealType === "Rent", d);
   const e = parseMessage("250 sq yard plot Bahria Town Karachi, demand 1.5 crore").parsed;
   check("deal: demand crore alone = Sale", e.dealType === "Sale", e);
+}
+
+
+// 12) Naye fields: landmark / building / lift / utilities (16 Dec 2026)
+{
+  const a = parseMessage("Apartment for sale Block 02 Gulistan-e-Johar near Main University Road, demand 1.06 crore").parsed;
+  check("new: landmark near", a.landmark === "Main University Road", a);
+  check("new: blockSector Block 02", a.blockSector === "Block 02", a);
+  check("new: price 1.06cr", a.price === 10600000, a);
+  const b = parseMessage("3 bed flat in Karachi Heights, Gulshan-e-Iqbal Block 13, lift available, bijli gas pani available, rent 85000").parsed;
+  check("new: building name", b.buildingName === "Karachi Heights", b);
+  check("new: lift Yes", b.liftAvailable === "Yes", b);
+  check("new: utilities list", b.utilities === "Electricity, Gas, Water", b);
+  const c = parseMessage("Flat for rent Clifton, no lift, rent 60000").parsed;
+  check("new: lift No", c.liftAvailable === "No", c);
+  check("new: utilities EMPTY when not mentioned", c.utilities === "", c);
+  const d = parseMessage("Shop Tariq Road opposite Dolmen Mall, demand 2 crore, contact 0300-1234567").parsed;
+  check("new: landmark opposite", d.landmark === "Dolmen Mall", d);
+  const e = parseMessage("Flat Gulshan-e-Iqbal, all utilities available, lift hai, rent 70000").parsed;
+  check("new: all utilities", e.utilities === "All utilities available", e);
+  check("new: lift hai = Yes", e.liftAvailable === "Yes", e);
+  const f = parseMessage("2 bed flat North Nazimabad Block H, gas nahi hai, bijli pani hai, rent 50000").parsed;
+  check("new: gas absent not listed", f.utilities === "Electricity, Water", f);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
