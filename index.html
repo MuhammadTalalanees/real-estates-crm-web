@@ -86,7 +86,7 @@ justify-content:center;padding:24px 12px;overflow:auto;z-index:50}
 .modal .box{background:#fff;border:1px solid var(--line);border-radius:10px;padding:20px;
 width:100%;max-width:640px;box-shadow:0 8px 30px rgba(0,0,0,.12)}
 .modal .box h3{font-size:15px}
-.media img,.media video{max-width:100%;border-radius:8px;margin:6px 0;border:1px solid var(--line)}
+.media img,.media video{max-width:100%;height:auto;border-radius:8px;margin:6px 0;border:1px solid var(--line)}
 /* Property cards masonry: CSS columns — chhote card ke neeche agla card
    aa kar jagah bhar deta hai, lamba image wala card khali gap nahi chhodta.
    Har card apni natural height leta hai, stretch nahi hota. */
@@ -96,15 +96,17 @@ break-inside:avoid;-webkit-column-break-inside:avoid;page-break-inside:avoid}
 .propgrid>.card,.propgrid>div>.card{margin-bottom:0}
 @media(max-width:1100px){.propgrid{columns:2}}
 @media(max-width:640px){.propgrid{columns:1}}
-.propimg{position:relative;height:180px;margin:10px 0 2px;border-radius:8px;overflow:hidden;
+.propimg{position:relative;height:220px;margin:10px 0 2px;border-radius:8px;overflow:hidden;
 border:1px solid var(--line);background:#eef1f3}
-.propimg img{width:100%;height:100%;object-fit:cover;display:block}
+/* Image poori dikhe, aspect ratio barqarar — na khinchi hui, na kati hui.
+   Jo jagah bache wo halke background se bhar jati hai. */
+.propimg img{width:100%;height:100%;object-fit:contain;object-position:center;display:block}
 .propimg .imgcount{position:absolute;right:8px;bottom:8px;background:rgba(31,39,46,.72);
 color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;line-height:1.5}
 /* Image slider (card + detail): next/prev, dots, count, swipe. */
 .slider .slides{display:flex;height:100%;transition:transform .25s ease}
 .slider .slide{min-width:100%;height:100%}
-.slider .slide img,.slider .slide video{width:100%;height:100%;display:block}
+.slider .slide img,.slider .slide video{width:100%;height:100%;display:block;object-fit:contain;object-position:center}
 .slider .snav{position:absolute;top:50%;transform:translateY(-50%);width:30px;height:30px;
 border:0;border-radius:50%;background:rgba(31,39,46,.55);color:#fff;font-size:18px;
 line-height:1;display:flex;align-items:center;justify-content:center;padding:0}
@@ -124,7 +126,7 @@ color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;li
 /* Edit form: maujooda media ke thumbnails, delete mark, nayi files. */
 .editmedia{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px;margin:6px 0}
 .editmedia .thumb{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#f8f9fa}
-.editmedia .thumb img,.editmedia .thumb video{width:100%;height:72px;object-fit:cover;display:block}
+.editmedia .thumb img,.editmedia .thumb video{width:100%;height:72px;object-fit:contain;object-position:center;background:#eef1f3;display:block}
 .editmedia .thumb .tbar{display:flex;justify-content:space-between;align-items:center;
 padding:4px 6px;font-size:11px;color:var(--mut)}
 .editmedia .thumb.marked{opacity:.45;outline:2px solid var(--bad);outline-offset:-2px}
