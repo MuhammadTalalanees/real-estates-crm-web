@@ -1006,23 +1006,38 @@ function vUsers() {
   document.querySelectorAll("[data-assign]").forEach(b => b.onclick = async () => {
     const id = b.dataset.assign;
     const plan = $("#plan-" + id).value;
+    let expiry = $("#exp-" + id).value || null;
+    // A paid plan with a past expiry date would fall back to Free
+    // immediately in the database gating — never save that silently.
+    if (plan !== "free" && expiry && new Date(expiry + "T23:59:59") < new Date())
+      return toast("Expiry date is in the past — the plan would stay Free. Pick a future date or clear it for no expiry.", false);
     const payload = { plan,
-      plan_expiry: plan === "free" ? null : ($("#exp-" + id).value || null),
+      plan_expiry: plan === "free" ? null : expiry,
       daily_limit: PLAN_LIMITS[plan], trial_ends_at: null };
-    let r = await sb.from("profiles").update(payload).eq("id", id);
+    b.disabled = true; b.textContent = "Saving...";
+    // .select() makes PostgREST return the updated row, so a silent
+    // 0-row update (RLS blocking it) can no longer look like success.
+    let r = await sb.from("profiles").update(payload).eq("id", id).select();
     // Pre-migration safety: if trial_ends_at does not exist yet, retry
     // without it; if the old check constraint rejects 'free', store the
     // old value 'light' (displayed and treated as Free everywhere).
     if (r.error && /trial_ends_at/.test(r.error.message || "")) {
       delete payload.trial_ends_at;
-      r = await sb.from("profiles").update(payload).eq("id", id);
+      r = await sb.from("profiles").update(payload).eq("id", id).select();
     }
     if (r.error && plan === "free") {
       payload.plan = "light";
-      r = await sb.from("profiles").update(payload).eq("id", id);
+      r = await sb.from("profiles").update(payload).eq("id", id).select();
     }
-    if (r.error) return fail(r.error);
-    toast("Plan assigned successfully"); refresh();
+    b.disabled = false; b.textContent = "Save";
+    if (r.error) return toast("Plan could not be saved: " + (r.error.message || r.error), false);
+    if (!r.data || r.data.length === 0)
+      return toast("Plan was NOT saved — the database blocked the update (0 rows changed). Make sure you are signed in as Master Admin, then try again.", false);
+    const saved = normalizePlan(r.data[0]);
+    if (saved !== plan)
+      return toast(`Plan was NOT saved as ${plan} — database still shows ${saved}.`, false);
+    toast(`Plan saved: user is now on ${storedPlanLabel(r.data[0])}`);
+    await refresh();
   });
 }
 function vSettings() {
