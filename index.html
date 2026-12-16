@@ -783,19 +783,14 @@ function vMatching() {
       <p class="mut mt">Weights: location ${cache.config.location_weight}, size ${cache.config.size_weight},
       budget ${cache.config.budget_weight}, features ${cache.config.features_weight}
       (change these in System Settings). Score 90+ Excellent · 75+ Good · 60+ Fair · otherwise Weak.</p></div>
-    <div class="card" style="overflow:auto"><table>
-      <tr><th>Score</th><th>Property</th><th>Price</th><th></th></tr>
-      ${scored.map(({ p, s }) => { const [q, cls] = quality(s);
-        const inShort = cache.shortlist.some(x => x.property_id === p.id);
-        return `<tr><td><span class="score ${cls}">${s}</span><br><span class="mut">${q}</span></td>
-        <td><b>${esc(p.title || "Property")}</b><br><span class="mut">${esc([p.category, p.location, p.sector,
-          p.size ? p.size + " " + (p.size_unit || "") : ""].filter(Boolean).join(" · "))}</span></td>
-        <td>${fmtRs(p.price)}</td>
-        <td><button class="btn ${inShort ? "" : "ghost"} sm" data-ms="${p.id}">
-          ${inShort ? "★ Shortlisted" : "☆ Shortlist"}</button></td></tr>`; }).join("")}
-      </table></div>`;
+    <h3 style="margin:0 0 12px;font-size:16px">Matched properties (${scored.length})</h3>
+    ${scored.length ? `<div class="grid g2">${scored.map(({ p, s }) => {
+        const [q, cls] = quality(s);
+        return `<div><div class="row" style="margin-bottom:8px">
+          <span class="score ${cls}">${s}</span><span class="mut">${q} match</span></div>
+          ${propCard(p)}</div>`; }).join("")}</div>`
+      : '<div class="card"><p class="mut" style="margin:0">No properties to match yet.</p></div>'}`;
   $("#m-lead").onchange = e => { matchLeadId = e.target.value; vMatching(); };
-  document.querySelectorAll("[data-ms]").forEach(b => b.onclick = () => toggleShortlist(b.dataset.ms));
   bindShort();
 }
 
