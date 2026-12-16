@@ -4,6 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta name="theme-color" content="#2490EF">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Real Estates">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>Real Estate CRM</title>
 <style>
 /* ERPNext-style clean professional theme */
@@ -150,6 +157,21 @@ color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;li
 </head>
 <body>
 <div id="app"></div>
+<script>
+/* PWA install prompt capture + service worker (desktop par save/install).
+   beforeinstallprompt module script se pehle capture karna zaroori hai,
+   warna browser ka install event miss ho jata hai. */
+window.__installPrompt = null;
+window.addEventListener("beforeinstallprompt", e => {
+  e.preventDefault();
+  window.__installPrompt = e;
+});
+window.addEventListener("appinstalled", () => { window.__installPrompt = null; });
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () =>
+    navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
+</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
 <script type="module">
@@ -248,6 +270,40 @@ function confirmDialog({ title, message, confirmLabel = "Confirm", danger = fals
     wrap.querySelector("[data-cancel]").onclick = () => done(false);
     wrap.querySelector("[data-ok]").onclick = () => done(true);
     wrap.querySelector(danger ? "[data-cancel]" : "[data-ok]").focus();
+  });
+}
+
+/* Download App (Android APK) + Install on Desktop (PWA) buttons —
+   login screen aur dashboard dono jagah. */
+const downloadButtonsHtml = (cls = "") => `
+  <div class="row ${cls}">
+    <a class="btn" href="RealEstates.apk" download="RealEstates.apk"
+      style="text-decoration:none">Download App</a>
+    <button class="btn ghost" data-install-desktop>Install on Desktop</button>
+  </div>`;
+function bindDownloadButtons() {
+  document.querySelectorAll("[data-install-desktop]").forEach(b => {
+    if (b.dataset.bound) return; b.dataset.bound = "1";
+    b.onclick = async () => {
+      if (window.matchMedia("(display-mode: standalone)").matches)
+        return toast("Already installed — this is the desktop app");
+      const promptEvent = window.__installPrompt;
+      if (promptEvent) {
+        promptEvent.prompt();
+        const choice = await promptEvent.userChoice.catch(() => null);
+        if (choice && choice.outcome === "accepted") window.__installPrompt = null;
+        return;
+      }
+      await confirmDialog({ title: "Install on Desktop",
+        confirmLabel: "OK",
+        message: "To save this web app on your desktop:\n\n" +
+          "1. Open this page in Chrome or Edge.\n" +
+          "2. Click the install icon in the address bar, or open the browser " +
+          "menu (⋮) and choose \"Install Real Estate CRM\" / \"Save and share\" " +
+          "→ \"Install page as app\".\n" +
+          "3. The app will appear on your desktop and open in its own window.\n\n" +
+          "On Android, use the Download App button to install the APK." });
+    };
   });
 }
 
@@ -410,7 +466,11 @@ function renderAuth(mode = "login") {
     <p class="mut mt"><b>Free plan:</b> 20 properties per day, contact details hidden, no videos.<br>
     <b>Standard plan:</b> 100 properties per day, contact details visible, no videos.<br>
     <b>Premium plan:</b> all properties, contact details, videos and property alerts.<br>
-    New accounts include a <b>7-day Premium trial</b>.</p></div></div>`;
+    New accounts include a <b>7-day Premium trial</b>.</p>
+    ${downloadButtonsHtml("mt")}
+    <p class="mut" style="margin:8px 0 0">Android app (APK) or install this
+    web app on your desktop.</p></div></div>`;
+  bindDownloadButtons();
   $("#a-swap").onclick = () => renderAuth(mode === "login" ? "signup" : "login");
   $("#a-go").onclick = async () => {
     const email = $("#a-email").value.trim(), password = $("#a-pass").value;
@@ -440,11 +500,21 @@ function renderShell() {
           : profile.plan_expiry && effectivePlan() !== "free" && !isAdmin() ? `<div style="color:var(--mut);margin-top:4px">Expiry: ${fmtDate(profile.plan_expiry)}</div>` : ""}
       </div>
       <button class="btn ghost" id="logout" style="margin:0 8px">Logout</button>
+      <div style="margin:14px 8px 0">
+        <a class="btn" href="RealEstates.apk" download="RealEstates.apk"
+          style="display:block;text-align:center;text-decoration:none;margin-bottom:8px">Download App</a>
+        <button class="btn ghost" data-install-desktop style="width:100%">Install on Desktop</button>
+      </div>
     </aside>
     <main id="main">
       <div id="topbar"><div class="row"><button id="burger">☰</button>
         <h2 id="vtitle"></h2></div>
-        <button class="badge ${badgeClass()}" data-plans title="View plans">${badgeLabel()}</button></div>
+        <div class="row">
+          <a class="btn ghost sm" href="RealEstates.apk" download="RealEstates.apk"
+            style="text-decoration:none">Download App</a>
+          <button class="btn ghost sm" data-install-desktop>Install on Desktop</button>
+          <button class="badge ${badgeClass()}" data-plans title="View plans">${badgeLabel()}</button>
+        </div></div>
       <div id="mobilenav">${MODULES.filter(([k]) => isAdmin() || (k !== "inbox" && k !== "users"))
         .map(([k, label]) => `<button data-v="${k}" class="${view === k ? "on" : ""}">${label}</button>`).join("")}</div>
       <div id="banner"></div><div id="view"></div>
@@ -457,6 +527,7 @@ function renderShell() {
       message: "Are you sure you want to logout?" })) sb.auth.signOut();
   };
   document.querySelectorAll("[data-plans]").forEach(b => b.onclick = gotoPlans);
+  bindDownloadButtons();
   render();
 }
 
