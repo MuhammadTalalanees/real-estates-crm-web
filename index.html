@@ -88,9 +88,33 @@ border:1px solid var(--line);background:#eef1f3}
 .propimg img{width:100%;height:100%;object-fit:cover;display:block}
 .propimg .imgcount{position:absolute;right:8px;bottom:8px;background:rgba(31,39,46,.72);
 color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;line-height:1.5}
+/* Image slider (card + detail): next/prev, dots, count, swipe. */
+.slider .slides{display:flex;height:100%;transition:transform .25s ease}
+.slider .slide{min-width:100%;height:100%}
+.slider .slide img,.slider .slide video{width:100%;height:100%;display:block}
+.slider .snav{position:absolute;top:50%;transform:translateY(-50%);width:30px;height:30px;
+border:0;border-radius:50%;background:rgba(31,39,46,.55);color:#fff;font-size:18px;
+line-height:1;display:flex;align-items:center;justify-content:center;padding:0}
+.slider .snav:hover{background:rgba(31,39,46,.8)}
+.slider .sprev{left:8px}.slider .snext{right:8px}
+.slider .sdots{position:absolute;left:0;right:0;bottom:8px;display:flex;gap:5px;
+justify-content:center;pointer-events:none}
+.slider .sdots button{pointer-events:auto;width:7px;height:7px;border-radius:50%;border:0;
+padding:0;background:rgba(255,255,255,.55);box-shadow:0 0 3px rgba(0,0,0,.35)}
+.slider .sdots button.on{background:#fff}
 /* Detail popup mein bari image poori dikhe, card par sirf chhoti crop. */
-.modal .media img,.modal .media video{width:100%;height:auto;max-height:70vh;
-object-fit:contain;display:block;background:#f8f9fa}
+.detailslider{position:relative;height:min(420px,60vh);margin:10px 0 2px;border-radius:8px;
+overflow:hidden;border:1px solid var(--line);background:#f8f9fa}
+.detailslider .slide img,.detailslider .slide video{object-fit:contain;background:#f8f9fa}
+.detailslider .imgcount{position:absolute;right:8px;bottom:8px;background:rgba(31,39,46,.72);
+color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;line-height:1.5}
+/* Edit form: maujooda media ke thumbnails, delete mark, nayi files. */
+.editmedia{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px;margin:6px 0}
+.editmedia .thumb{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#f8f9fa}
+.editmedia .thumb img,.editmedia .thumb video{width:100%;height:72px;object-fit:cover;display:block}
+.editmedia .thumb .tbar{display:flex;justify-content:space-between;align-items:center;
+padding:4px 6px;font-size:11px;color:var(--mut)}
+.editmedia .thumb.marked{opacity:.45;outline:2px solid var(--bad);outline-offset:-2px}
 .score{font-weight:600}.score.ex{color:var(--ok)}.score.gd{color:var(--blue2)}
 .score.fr{color:var(--warn)}.score.wk{color:var(--mut)}
 #mobilenav{display:none}
@@ -99,7 +123,7 @@ object-fit:contain;display:block;background:#f8f9fa}
 #mobilenav button.on{background:#e6f2fd;color:var(--blue2);font-weight:600;border-color:#bcd9f7}
 #side{position:fixed;z-index:40;height:100vh;overflow-y:auto;transform:translateX(-100%);transition:.2s}
 #side.open{transform:none;box-shadow:0 0 40px rgba(0,0,0,.18)}#burger{display:block}#main{padding:14px}
-.propimg{height:160px}}
+.propimg{height:160px}.detailslider{height:min(320px,55vh)}}
 </style>
 </head>
 <body>
@@ -384,7 +408,7 @@ function render() {
 }
 
 /* generic modal form: fields = [{k,label,type,options,value}] */
-function modal(title, fields, onSave, saveLabel = "Save") {
+function modal(title, fields, onSave, saveLabel = "Save", opts = {}) {
   const wrap = document.createElement("div"); wrap.className = "modal";
   wrap.innerHTML = `<div class="box"><div class="row spread"><h3 style="margin:0">${esc(title)}</h3>
     <button class="btn ghost sm" data-x>✕</button></div>
@@ -395,11 +419,13 @@ function modal(title, fields, onSave, saveLabel = "Save") {
       }).join("")}</select>`
       : f.type === "textarea" ? `<textarea id="f-${f.k}" rows="3">${esc(f.value ?? "")}</textarea>`
       : `<input id="f-${f.k}" type="${f.type || "text"}" value="${esc(f.value ?? "")}">`}`).join("")}
+    ${opts.extraHtml || ""}
     <p class="err" id="m-err"></p>
     <div class="row mt"><button class="btn" id="m-save">${saveLabel}</button>
     <button class="btn ghost" data-x>Cancel</button></div></div>`;
   document.body.appendChild(wrap);
   wrap.querySelectorAll("[data-x]").forEach(b => b.onclick = () => wrap.remove());
+  if (opts.onOpen) opts.onOpen(wrap);
   $("#m-save").onclick = async () => {
     const vals = {};
     fields.forEach(f => { const v = wrap.querySelector("#f-" + f.k).value.trim();
@@ -549,6 +575,52 @@ function vInventory() {
   $("#i-csv").onclick = () => exportCsv(list);
   bindPropCards();
 }
+/* Image slider: saari images ek hi box mein slide hoti hain — card par
+   chhoti crop (180px), detail popup mein bari. Next/prev, dots, count
+   aur touch swipe sab hai. Ek image ho to controls nahi aate. */
+function mediaSlider(items, cls) {
+  if (!items.length) return "";
+  const multi = items.length > 1;
+  return `<div class="slider ${cls}" data-slider>
+    <div class="slides">${items.map(m => `<div class="slide">${m.media_type === "video"
+      ? `<video controls preload="metadata" src="${esc(mediaUrl(m))}"></video>`
+      : `<img loading="lazy" src="${esc(mediaUrl(m))}" alt="">`}</div>`).join("")}</div>
+    ${multi ? `<button type="button" class="snav sprev" data-sprev aria-label="Previous image">‹</button>
+    <button type="button" class="snav snext" data-snext aria-label="Next image">›</button>
+    <span class="imgcount" data-scount>1/${items.length}</span>
+    <div class="sdots">${items.map((_, i) =>
+      `<button type="button" data-sdot="${i}" class="${i === 0 ? "on" : ""}" aria-label="Image ${i + 1}"></button>`).join("")}</div>` : ""}
+  </div>`;
+}
+function bindSliders(root = document) {
+  root.querySelectorAll("[data-slider]").forEach(box => {
+    if (box.dataset.bound) return; box.dataset.bound = "1";
+    const slides = box.querySelector(".slides");
+    const total = slides.children.length;
+    if (total < 2) return;
+    let idx = 0;
+    const show = i => {
+      idx = (i + total) % total;
+      slides.style.transform = `translateX(-${idx * 100}%)`;
+      const c = box.querySelector("[data-scount]");
+      if (c) c.textContent = `${idx + 1}/${total}`;
+      box.querySelectorAll("[data-sdot]").forEach((d, j) =>
+        d.classList.toggle("on", j === idx));
+      box.querySelectorAll("video").forEach(v => v.pause());
+    };
+    box.querySelector("[data-sprev]").onclick = e => { e.stopPropagation(); show(idx - 1); };
+    box.querySelector("[data-snext]").onclick = e => { e.stopPropagation(); show(idx + 1); };
+    box.querySelectorAll("[data-sdot]").forEach(d =>
+      d.onclick = e => { e.stopPropagation(); show(Number(d.dataset.sdot)); });
+    let startX = null;
+    box.addEventListener("touchstart", e => { startX = e.touches[0].clientX; }, { passive: true });
+    box.addEventListener("touchend", e => {
+      if (startX == null) return;
+      const dx = e.changedTouches[0].clientX - startX; startX = null;
+      if (Math.abs(dx) > 40) show(idx + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+  });
+}
 function propCard(p, opts = {}) {
   const media = mediaOf(p.id);
   const imgs = media.filter(m => m.media_type !== "video" && mediaUrl(m));
@@ -568,8 +640,7 @@ function propCard(p, opts = {}) {
       <span>${p.contact ? "📞 " + esc(p.contact)
         : canSeeContact() ? '<span class="mut">No contact provided</span>'
         : '<span class="lock">🔒 Contact available on Standard</span>'}</span></div>
-    ${imgs.length ? `<div class="propimg"><img loading="lazy" src="${esc(mediaUrl(imgs[0]))}" alt="">
-      ${imgs.length > 1 ? `<span class="imgcount">1/${imgs.length}</span>` : ""}</div>` : ""}
+    ${mediaSlider(imgs, "propimg")}
     ${!isPremium() && media.some(m => m.media_type === "video")
       ? '<p class="lock">🔒 Video available on the Premium plan</p>' : ""}
     <div class="row mt">
@@ -639,6 +710,7 @@ async function copyProperty(pid) {
   toast("Copied");
 }
 function bindPropCards() {
+  bindSliders();
   document.querySelectorAll("[data-short]").forEach(b => b.onclick = () => toggleShortlist(b.dataset.short));
   document.querySelectorAll("[data-detail]").forEach(b => b.onclick = () => propDetail(b.dataset.detail));
   document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copyProperty(b.dataset.copy));
@@ -653,6 +725,26 @@ function propertyEditForm(pid) {
   if (!isAdmin()) return;
   const p = cache.properties.find(x => x.id === pid)
     || cache.shortlistProperties.find(x => x.id === pid); if (!p) return;
+  /* Images/videos bhi edit hon: maujooda thumbnails dikhen, Delete mark
+     karne par Save ke saath delete hon (Cancel par kuch nahi hota), nayi
+     files Save par upload hon. Sirf Master Admin yahan tak aata hai. */
+  const existing = mediaOf(pid);
+  const toDelete = new Set();
+  const mediaHtml = `
+    <label>Images / videos (${existing.length} existing)</label>
+    ${existing.length ? `<div class="editmedia">${existing.map(m => `
+      <div class="thumb" data-thumb="${m.id}">
+        ${mediaUrl(m) ? (m.media_type === "video"
+          ? `<video muted preload="metadata" src="${esc(mediaUrl(m))}"></video>`
+          : `<img loading="lazy" src="${esc(mediaUrl(m))}" alt="">`)
+          : `<div style="height:72px;display:flex;align-items:center;justify-content:center" class="mut">No preview</div>`}
+        <div class="tbar"><span>${m.media_type === "video" ? "Video" : "Image"}</span>
+        <button type="button" class="btn danger sm" data-del-media="${m.id}">Delete</button></div>
+      </div>`).join("")}</div>`
+      : '<p class="mut" style="margin:0 0 6px">No images or videos yet.</p>'}
+    <label>Add new images / videos</label>
+    <input id="e-files" type="file" accept="image/*,video/*" multiple>
+    <p class="mut" id="e-files-note" style="margin:4px 0 0"></p>`;
   modal("Edit property", [
     { k: "title", label: "Title", value: p.title },
     { k: "category", label: "Category", value: p.category },
@@ -684,7 +776,50 @@ function propertyEditForm(pid) {
     if (r.error) throw r.error;
     if (!r.data || !r.data.length)
       throw new Error("Property was NOT updated — the database blocked it. Make sure you are signed in as Master Admin.");
-  }, "Save changes");
+    /* Marked media delete: pehle storage files, phir rows. */
+    if (toDelete.size) {
+      const doomed = existing.filter(m => toDelete.has(m.id));
+      const paths = doomed.map(m => m.storage_path).filter(Boolean);
+      if (paths.length) {
+        const rm = await sb.storage.from("property-media").remove(paths);
+        if (rm.error) throw rm.error;
+      }
+      const del = await sb.from("property_media").delete()
+        .in("id", [...toDelete]).select("id");
+      if (del.error) throw del.error;
+      if (!del.data || del.data.length !== toDelete.size)
+        throw new Error("Some images were NOT deleted — the database blocked it. Make sure you are signed in as Master Admin.");
+    }
+    /* Nayi files upload — wahi tareeqa jo Inbox save mein hai. */
+    const files = document.querySelector("#e-files")?.files || [];
+    for (const file of files) {
+      const kind = file.type.startsWith("video") ? "videos" : "images";
+      const path = `properties/${pid}/${kind}/${Date.now()}-${file.name.replace(/[^\w.\-]/g, "_")}`;
+      const up = await sb.storage.from("property-media").upload(path, file);
+      if (up.error) throw up.error;
+      const pm = await sb.from("property_media").insert({ property_id: pid,
+        media_type: file.type.startsWith("video") ? "video" : "image",
+        storage_path: path, url: null });
+      if (pm.error) throw pm.error;
+    }
+  }, "Save changes", {
+    extraHtml: mediaHtml,
+    onOpen: wrap => {
+      wrap.querySelectorAll("[data-del-media]").forEach(b => b.onclick = () => {
+        const id = b.dataset.delMedia;
+        const thumb = wrap.querySelector(`[data-thumb="${id}"]`);
+        if (toDelete.has(id)) { toDelete.delete(id); thumb.classList.remove("marked");
+          b.textContent = "Delete"; }
+        else { toDelete.add(id); thumb.classList.add("marked");
+          b.textContent = "Undo"; }
+      });
+      const input = wrap.querySelector("#e-files");
+      input.onchange = () => {
+        wrap.querySelector("#e-files-note").textContent = input.files.length
+          ? `${input.files.length} file(s) selected — they will upload when you save.` : "";
+      };
+    },
+  });
 }
 async function deleteProperty(pid) {
   if (!isAdmin()) return;
@@ -728,9 +863,7 @@ function propDetail(pid) {
     ${p.maps_url ? `<p><a href="${esc(p.maps_url)}" target="_blank" rel="noopener">View on Google Maps</a></p>` : ""}
     ${p.original_message ? `<label>Original WhatsApp message</label>
       <p class="mut" style="white-space:pre-wrap">${esc(p.original_message)}</p>` : ""}
-    <div class="media">${media.map(m => m.media_type === "video"
-      ? `<video controls src="${esc(mediaUrl(m))}"></video>`
-      : `<img loading="lazy" src="${esc(mediaUrl(m))}" alt="">`).join("")}</div>
+    ${mediaSlider(media, "detailslider")}
     ${effectivePlan() === "free"
       ? '<p class="lock">🔒 Contact details are available on Standard; videos on Premium.</p>'
       : effectivePlan() === "standard"
@@ -739,6 +872,7 @@ function propDetail(pid) {
     <button class="btn ghost" id="d-copy">Copy</button></div>
     </div>`;
   document.body.appendChild(wrap);
+  bindSliders(wrap);
   wrap.querySelector("[data-x]").onclick = () => wrap.remove();
   wrap.querySelector("#d-short").onclick = () => { wrap.remove(); toggleShortlist(pid); };
   wrap.querySelector("#d-copy").onclick = () => copyProperty(pid);
