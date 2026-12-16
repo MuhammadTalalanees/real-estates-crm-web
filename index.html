@@ -451,13 +451,13 @@ function vInventory() {
   $("#i-csv").onclick = () => exportCsv(list);
   bindPropCards();
 }
-function propCard(p) {
+function propCard(p, opts = {}) {
   const media = mediaOf(p.id);
   const imgs = media.filter(m => m.media_type !== "video" && mediaUrl(m));
   const vids = isPremium() ? media.filter(m => m.media_type === "video") : [];
   return `<div class="card">
     <div class="row spread"><b>${esc(p.title || "Property")}</b>
-      <span class="badge">${esc(p.status || "")}</span></div>
+      <span class="badge">${esc(p.status || "Available")}</span></div>
     <p class="mut" style="margin:6px 0">${esc([p.category, p.deal_type,
       p.size ? p.size + " " + (p.size_unit || "") : "", p.location, p.sector, p.block,
       p.facing ? p.facing + " facing" : "", p.corner ? "Corner" : ""].filter(Boolean).join(" · "))}</p>
@@ -470,9 +470,11 @@ function propCard(p) {
       ? '<p class="lock">🔒 Video available on the Premium plan</p>' : ""}
     <div class="row mt">
       <button class="btn ghost sm" data-detail="${p.id}">Detail</button>
-      <button class="btn ${isShortlisted(p.id) ? "" : "ghost"} sm" data-short="${p.id}">
-        ${isShortlisted(p.id) ? "★ Shortlisted" : "☆ Shortlist"}</button>
-      <span class="mut">${fmtDate(p.created_at)}${vids.length ? " · 🎬 video" : ""}</span>
+      ${opts.shortlistId
+        ? `<button class="btn danger sm" data-unshort="${opts.shortlistId}">Remove from shortlist</button>`
+        : `<button class="btn ${isShortlisted(p.id) ? "" : "ghost"} sm" data-short="${p.id}">
+        ${isShortlisted(p.id) ? "★ Shortlisted" : "☆ Shortlist"}</button>`}
+      <span class="mut">Added ${fmtDate(p.created_at)}${vids.length ? " · 🎬 video" : ""}</span>
     </div></div>`;
 }
 function bindPropCards() {
@@ -487,7 +489,8 @@ async function toggleShortlist(pid) {
   toast(ex ? "Removed from shortlist" : "Added to shortlist"); refresh();
 }
 function propDetail(pid) {
-  const p = cache.properties.find(x => x.id === pid); if (!p) return;
+  const p = cache.properties.find(x => x.id === pid)
+    || cache.shortlistProperties.find(x => x.id === pid); if (!p) return;
   const media = mediaOf(pid).filter(m => (isPremium() || m.media_type !== "video") && mediaUrl(m));
   const wrap = document.createElement("div"); wrap.className = "modal";
   wrap.innerHTML = `<div class="box"><div class="row spread"><h3 style="margin:0">${esc(p.title || "Property")}</h3>
@@ -743,17 +746,25 @@ function vMatching() {
   const short = cache.shortlist.map(s => ({ s,
     p: cache.shortlistProperties.find(p => p.id === s.property_id)
        || cache.properties.find(p => p.id === s.property_id) || null }));
+  // Shortlist mein bhi wahi poora property card jo Inventory mein hai —
+  // title, status, category, deal type, size, location, price, contact
+  // (plan ke hisab se), date, Detail aur Remove from shortlist.
   const shortHtml = `
-    <div class="card"><h3>My shortlist (${short.length})</h3>
-      ${short.map(({ s, p }) => `<div class="row spread" style="padding:6px 0;border-bottom:1px solid var(--line)">
-        <span>${p ? `${esc(p.title || "Property")} <span class="mut">${esc([p.category, p.location, p.sector,
-          p.size ? p.size + " " + (p.size_unit || "") : ""].filter(Boolean).join(" · "))} · ${fmtRs(p.price)}</span>`
-          : '<span class="mut">This property is no longer available in your plan.</span>'}</span>
-        <button class="btn danger sm" data-unshort="${s.id}">Remove</button></div>`).join("")
-        || '<p class="mut">Your shortlist is empty.</p>'}</div>`;
-  const bindShort = () => document.querySelectorAll("[data-unshort]").forEach(b => b.onclick = async () => {
-    const r = await sb.from("shortlist").delete().eq("id", b.dataset.unshort);
-    if (r.error) return fail(r.error); refresh(); });
+    <h3 style="margin:0 0 12px;font-size:16px">My shortlist (${short.length})</h3>
+    ${short.length ? `<div class="grid g2" style="margin-bottom:16px">${short.map(({ s, p }) =>
+      p ? propCard(p, { shortlistId: s.id })
+        : `<div class="card"><b>Property</b>
+            <p class="mut" style="margin:6px 0">This property is no longer available in your plan.</p>
+            <div class="row mt"><button class="btn danger sm" data-unshort="${s.id}">Remove from shortlist</button></div></div>`
+    ).join("")}</div>`
+    : '<div class="card" style="margin-bottom:16px"><p class="mut" style="margin:0">Your shortlist is empty.</p></div>'}`;
+  const bindShort = () => {
+    document.querySelectorAll("[data-unshort]").forEach(b => b.onclick = async () => {
+      const r = await sb.from("shortlist").delete().eq("id", b.dataset.unshort);
+      if (r.error) return fail(r.error);
+      toast("Removed from shortlist"); refresh(); });
+    bindPropCards();
+  };
 
   if (!cache.leads.length) {
     $("#view").innerHTML = shortHtml +
