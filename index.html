@@ -560,6 +560,7 @@ function propCard(p, opts = {}) {
       ? '<p class="lock">🔒 Video available on the Premium plan</p>' : ""}
     <div class="row mt">
       <button class="btn ghost sm" data-detail="${p.id}">Detail</button>
+      <button class="btn ghost sm" data-copy="${p.id}">Copy</button>
       ${opts.shortlistId
         ? `<button class="btn danger sm" data-unshort="${opts.shortlistId}">Remove from shortlist</button>`
         : `<button class="btn ${isShortlisted(p.id) ? "" : "ghost"} sm" data-short="${p.id}">
@@ -569,9 +570,64 @@ function propCard(p, opts = {}) {
       <button class="btn danger sm" data-del-prop="${p.id}">Delete</button>` : ""}
     </div></div>`;
 }
+/* Copy button: saari details saaf table-like format mein clipboard par,
+   taaki WhatsApp par paste karne par achha format aaye. Jo field khali hai
+   uski line hi nahi aati — kuch invent nahi hota. Contact sirf tab jab plan
+   contact dekhne deta ho (Free ke copy mein contact kabhi nahi; database
+   view bhi Free ko contact null deta hai, ye doosri hifazat hai). Original
+   WhatsApp message copy mein nahi jata, warna usmein chhupa number Free
+   plan ki gating bypass kar deta. */
+const fmtPriceCopy = n => {
+  if (n == null || n === "") return "";
+  const v = Number(n), full = v.toLocaleString("en-PK");
+  const trim = x => String(Math.round(x * 100) / 100);
+  if (v >= 10000000) return `Rs ${trim(v / 10000000)} Crore (${full})`;
+  if (v >= 100000) return `Rs ${trim(v / 100000)} Lakh (${full})`;
+  return `Rs ${full}`;
+};
+function propertyCopyText(p) {
+  const rows = [
+    ["Title", p.title],
+    ["Category", p.category],
+    ["Deal Type", p.deal_type],
+    ["Location", p.location],
+    ["Block/Sector", blockSectorOf(p)],
+    ["Landmark", p.landmark ? "Near " + p.landmark : ""],
+    ["Building", p.building_name],
+    ["Size", sizeTextOf(p)],
+    ["Price", fmtPriceCopy(p.price)],
+    ["Contact", canSeeContact() ? p.contact : ""],
+    ["Owner", p.owner_name],
+    ["Lift", p.lift_available === true ? "Yes" : p.lift_available === false ? "No" : ""],
+    ["Utilities", p.utilities],
+    ["Status", p.status],
+    ["Notes", p.notes],
+    ["Maps", p.maps_url],
+  ].filter(([, v]) => v != null && String(v).trim() !== "");
+  return ["*Property Details*",
+    ...rows.map(([k, v]) => `${k}: ${String(v).trim()}`)].join("\n");
+}
+async function copyProperty(pid) {
+  const p = cache.properties.find(x => x.id === pid)
+    || cache.shortlistProperties.find(x => x.id === pid); if (!p) return;
+  const text = propertyCopyText(p);
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+    else throw new Error("clipboard unavailable");
+  } catch {
+    /* Fallback for browsers/contexts without the async clipboard API. */
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.cssText = "position:fixed;opacity:0";
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand("copy"); ta.remove();
+    if (!ok) return toast("Copy failed — please try again", false);
+  }
+  toast("Copied");
+}
 function bindPropCards() {
   document.querySelectorAll("[data-short]").forEach(b => b.onclick = () => toggleShortlist(b.dataset.short));
   document.querySelectorAll("[data-detail]").forEach(b => b.onclick = () => propDetail(b.dataset.detail));
+  document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copyProperty(b.dataset.copy));
   if (isAdmin()) {
     document.querySelectorAll("[data-edit-prop]").forEach(b => b.onclick = () => propertyEditForm(b.dataset.editProp));
     document.querySelectorAll("[data-del-prop]").forEach(b => b.onclick = () => deleteProperty(b.dataset.delProp));
@@ -665,11 +721,13 @@ function propDetail(pid) {
       ? '<p class="lock">🔒 Contact details are available on Standard; videos on Premium.</p>'
       : effectivePlan() === "standard"
       ? '<p class="lock">🔒 Videos are available on the Premium plan.</p>' : ""}
-    <div class="row mt"><button class="btn" id="d-short">${isShortlisted(pid) ? "★ Shortlisted" : "☆ Add to shortlist"}</button></div>
+    <div class="row mt"><button class="btn" id="d-short">${isShortlisted(pid) ? "★ Shortlisted" : "☆ Add to shortlist"}</button>
+    <button class="btn ghost" id="d-copy">Copy</button></div>
     </div>`;
   document.body.appendChild(wrap);
   wrap.querySelector("[data-x]").onclick = () => wrap.remove();
   wrap.querySelector("#d-short").onclick = () => { wrap.remove(); toggleShortlist(pid); };
+  wrap.querySelector("#d-copy").onclick = () => copyProperty(pid);
 }
 function exportCsv(list) {
   const cols = ["title","category","deal_type","location","block_sector","landmark",
@@ -719,7 +777,7 @@ function vInbox() {
           <option ${parsed.liftAvailable === "Yes" ? "selected" : ""}>Yes</option>
           <option ${parsed.liftAvailable === "No" ? "selected" : ""}>No</option></select></div>
         <div><label>Status</label><select id="w-status">${STATUSES.map(s => `<option>${s}</option>`).join("")}</select></div>
-        <div><label>Owner name (optional)</label><input id="w-owner_name"></div>
+        <div><label>Owner / Dealer name</label><input id="w-owner_name" value="${esc(parsed.ownerName || "")}"></div>
         <div><label>Maps URL (optional)</label><input id="w-maps_url"></div>
         <div><label>Notes (visible to all plans — do not add contact numbers)</label><input id="w-notes"></div>
       </div>
