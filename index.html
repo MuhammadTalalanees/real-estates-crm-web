@@ -115,6 +115,13 @@ color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;li
 .editmedia .thumb .tbar{display:flex;justify-content:space-between;align-items:center;
 padding:4px 6px;font-size:11px;color:var(--mut)}
 .editmedia .thumb.marked{opacity:.45;outline:2px solid var(--bad);outline-offset:-2px}
+.editmedia .thumb .fname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70px}
+/* Save se pehle selected files ka slide preview (Add / Edit). */
+.previewslider{position:relative;height:240px;width:min(520px,100%);margin:10px 0 2px;
+border-radius:8px;overflow:hidden;border:1px solid var(--line);background:#f8f9fa}
+.previewslider .slide img,.previewslider .slide video{object-fit:contain;background:#f8f9fa}
+.previewslider .imgcount{position:absolute;right:8px;bottom:8px;background:rgba(31,39,46,.72);
+color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;line-height:1.5}
 .score{font-weight:600}.score.ex{color:var(--ok)}.score.gd{color:var(--blue2)}
 .score.fr{color:var(--warn)}.score.wk{color:var(--mut)}
 #mobilenav{display:none}
@@ -123,7 +130,7 @@ padding:4px 6px;font-size:11px;color:var(--mut)}
 #mobilenav button.on{background:#e6f2fd;color:var(--blue2);font-weight:600;border-color:#bcd9f7}
 #side{position:fixed;z-index:40;height:100vh;overflow-y:auto;transform:translateX(-100%);transition:.2s}
 #side.open{transform:none;box-shadow:0 0 40px rgba(0,0,0,.18)}#burger{display:block}#main{padding:14px}
-.propimg{height:160px}.detailslider{height:min(320px,55vh)}}
+.propimg{height:160px}.detailslider{height:min(320px,55vh)}.previewslider{height:200px}}
 </style>
 </head>
 <body>
@@ -621,6 +628,35 @@ function bindSliders(root = document) {
     }, { passive: true });
   });
 }
+/* Save se pehle selected files (Add Inbox + Edit): wahi slide preview jo
+   card/detail par hai, neeche thumbnails jin se koi file remove ho sake.
+   files = [{file, url}] — url object URL hai preview ke liye. */
+function filePreviewHtml(files) {
+  if (!files.length) return "";
+  const items = files.map(f => ({
+    media_type: f.file.type.startsWith("video") ? "video" : "image", url: f.url }));
+  return `${mediaSlider(items, "previewslider")}
+    <p class="mut" style="margin:6px 0 0">${files.length} file(s) selected — slide to preview, remove any before saving.</p>
+    <div class="editmedia">${files.map((f, i) => `
+      <div class="thumb">
+        ${f.file.type.startsWith("video")
+          ? `<video muted preload="metadata" src="${esc(f.url)}"></video>`
+          : `<img src="${esc(f.url)}" alt="">`}
+        <div class="tbar"><span class="fname" title="${esc(f.file.name)}">${esc(f.file.name)}</span>
+        <button type="button" class="btn danger sm" data-remove-file="${i}">Remove</button></div>
+      </div>`).join("")}</div>`;
+}
+function renderFilePreview(container, files) {
+  container.innerHTML = filePreviewHtml(files);
+  bindSliders(container);
+  container.querySelectorAll("[data-remove-file]").forEach(b => b.onclick = () => {
+    const [gone] = files.splice(Number(b.dataset.removeFile), 1);
+    if (gone) URL.revokeObjectURL(gone.url);
+    renderFilePreview(container, files);
+  });
+}
+const pickFiles = input => [...input.files].map(file =>
+  ({ file, url: URL.createObjectURL(file) }));
 function propCard(p, opts = {}) {
   const media = mediaOf(p.id);
   const imgs = media.filter(m => m.media_type !== "video" && mediaUrl(m));
@@ -730,6 +766,7 @@ function propertyEditForm(pid) {
      files Save par upload hon. Sirf Master Admin yahan tak aata hai. */
   const existing = mediaOf(pid);
   const toDelete = new Set();
+  const newFiles = []; /* nayi selected files, slide preview ke saath */
   const mediaHtml = `
     <label>Images / videos (${existing.length} existing)</label>
     ${existing.length ? `<div class="editmedia">${existing.map(m => `
@@ -744,7 +781,7 @@ function propertyEditForm(pid) {
       : '<p class="mut" style="margin:0 0 6px">No images or videos yet.</p>'}
     <label>Add new images / videos</label>
     <input id="e-files" type="file" accept="image/*,video/*" multiple>
-    <p class="mut" id="e-files-note" style="margin:4px 0 0"></p>`;
+    <div id="e-preview"></div>`;
   modal("Edit property", [
     { k: "title", label: "Title", value: p.title },
     { k: "category", label: "Category", value: p.category },
@@ -790,9 +827,8 @@ function propertyEditForm(pid) {
       if (!del.data || del.data.length !== toDelete.size)
         throw new Error("Some images were NOT deleted — the database blocked it. Make sure you are signed in as Master Admin.");
     }
-    /* Nayi files upload — wahi tareeqa jo Inbox save mein hai. */
-    const files = document.querySelector("#e-files")?.files || [];
-    for (const file of files) {
+    /* Nayi files upload — sirf preview mein reh gayi files, removed nahi. */
+    for (const { file } of newFiles) {
       const kind = file.type.startsWith("video") ? "videos" : "images";
       const path = `properties/${pid}/${kind}/${Date.now()}-${file.name.replace(/[^\w.\-]/g, "_")}`;
       const up = await sb.storage.from("property-media").upload(path, file);
@@ -815,8 +851,9 @@ function propertyEditForm(pid) {
       });
       const input = wrap.querySelector("#e-files");
       input.onchange = () => {
-        wrap.querySelector("#e-files-note").textContent = input.files.length
-          ? `${input.files.length} file(s) selected — they will upload when you save.` : "";
+        newFiles.push(...pickFiles(input));
+        input.value = ""; /* dobara select karke aur files add ho saken */
+        renderFilePreview(wrap.querySelector("#e-preview"), newFiles);
       };
     },
   });
@@ -892,6 +929,7 @@ function exportCsv(list) {
 
 /* ================= WhatsApp inbox (master admin) ================= */
 let inboxParsed = null;
+let inboxFiles = []; /* selected files save se pehle, slide preview ke saath */
 function vInbox() {
   if (!isAdmin()) { view = "inventory"; render(); return; }
   $("#view").innerHTML = `<div class="card">
@@ -931,8 +969,15 @@ function vInbox() {
       </div>
       <label>Images / videos</label>
       <input id="w-files" type="file" accept="image/*,video/*" multiple>
+      <div id="w-preview"></div>
       <p class="err" id="w-err"></p>
       <div class="row mt"><button class="btn" id="w-save">Save property</button></div>`;
+    inboxFiles.forEach(f => URL.revokeObjectURL(f.url)); inboxFiles = [];
+    $("#w-files").onchange = e => {
+      inboxFiles.push(...pickFiles(e.target));
+      e.target.value = ""; /* taaki dobara select karke aur files add ho saken */
+      renderFilePreview($("#w-preview"), inboxFiles);
+    };
     $("#w-save").onclick = saveInboxProperty;
   };
 }
@@ -1005,7 +1050,8 @@ async function saveInboxProperty() {
     const ins = await propertyWrite(x => sb.from("properties").insert(x).select().single(), row);
     if (ins.error) throw ins.error;
     // media upload -> Storage bucket 'property-media' + property_media rows
-    for (const file of $("#w-files").files) {
+    // (sirf wahi files jo preview mein reh gayi hain, removed wali nahi)
+    for (const { file } of inboxFiles) {
       const kind = file.type.startsWith("video") ? "videos" : "images";
       const path = `properties/${ins.data.id}/${kind}/${Date.now()}-${file.name.replace(/[^\w.\-]/g, "_")}`;
       const up = await sb.storage.from("property-media").upload(path, file);
@@ -1016,6 +1062,7 @@ async function saveInboxProperty() {
       if (pm.error) throw pm.error;
     }
     toast("Property saved to inventory");
+    inboxFiles.forEach(f => URL.revokeObjectURL(f.url)); inboxFiles = [];
     inboxParsed = null; refresh();
   } catch (e) { $("#w-err").textContent = e.message || e; }
 }
