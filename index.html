@@ -114,6 +114,17 @@ color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;li
 .slider .slides{display:flex;height:100%;transition:transform .25s ease}
 .slider .slide{min-width:100%;height:100%}
 .slider .slide img,.slider .slide video{width:100%;height:100%;display:block;object-fit:contain;object-position:center}
+/* Video thumbnail: pehla frame poster ki tarah dikhe, beech mein play
+   button — click par video chalti hai, play hote hi button gayab. */
+.videowrap{position:relative;display:block;width:100%;height:100%;background:#10161c}
+.videowrap video{width:100%;height:100%;display:block;object-fit:contain;object-position:center}
+.playbtn{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:56px;height:56px;
+border:0;border-radius:50%;background:rgba(20,28,36,.62);color:#fff;font-size:22px;line-height:1;
+display:flex;align-items:center;justify-content:center;padding:0 0 0 4px;cursor:pointer}
+.playbtn:hover{background:rgba(20,28,36,.82)}
+.playbadge{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:22px;height:22px;
+border-radius:50%;background:rgba(20,28,36,.62);color:#fff;font-size:10px;line-height:1;
+display:flex;align-items:center;justify-content:center;padding-left:2px;pointer-events:none}
 .slider .snav{position:absolute;top:50%;transform:translateY(-50%);width:30px;height:30px;
 border:0;border-radius:50%;background:rgba(31,39,46,.55);color:#fff;font-size:18px;
 line-height:1;display:flex;align-items:center;justify-content:center;padding:0}
@@ -132,7 +143,8 @@ overflow:hidden;border:1px solid var(--line);background:#f8f9fa}
 color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;line-height:1.5}
 /* Edit form: maujooda media ke thumbnails, delete mark, nayi files. */
 .editmedia{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px;margin:6px 0}
-.editmedia .thumb{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#f8f9fa}
+.editmedia .thumb{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#f8f9fa}
+.editmedia .thumb .videowrap{height:72px}
 .editmedia .thumb img,.editmedia .thumb video{width:100%;height:72px;object-fit:contain;object-position:center;background:#eef1f3;display:block}
 .editmedia .thumb .tbar{display:flex;justify-content:space-between;align-items:center;
 padding:4px 6px;font-size:11px;color:var(--mut)}
@@ -151,24 +163,30 @@ color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;li
 .viewtoggle button{background:#fff;border:0;padding:6px 14px;font-size:13px;color:#36414c}
 .viewtoggle button.on{background:var(--blue);color:#fff;font-weight:600}
 .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
-.invtable{min-width:1280px;font-size:13px}
-.invtable th{white-space:nowrap;position:sticky;top:0;z-index:1;padding:11px 12px;
+/* Table poori screen width mein fit — desktop par horizontal scroll nahi.
+   Kam zaroori details (category/deal/size, block/landmark) main cell ke
+   neeche chhoti line mein hain, is liye columns kam aur compact hain. */
+.invtable{width:100%;min-width:0;table-layout:fixed;font-size:12.5px}
+.invtable th{position:sticky;top:0;z-index:1;padding:9px 8px;
 background:#f4f6f8;border-bottom:1px solid #d8dee3}
-.invtable td{vertical-align:middle;white-space:nowrap;padding:10px 12px;line-height:1.45}
+.invtable td{vertical-align:middle;padding:8px;line-height:1.4;overflow-wrap:anywhere}
+.invtable .sub{color:var(--mut);font-size:11.5px}
+.invtable td.nowrap{white-space:nowrap}
 .invtable tbody tr{cursor:pointer;transition:background .1s}
 .invtable tbody tr:nth-child(even) td{background:#fbfcfd}
 .invtable tbody tr:hover td{background:#eef5fd}
 .invtable tbody tr:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
-.invtable td.wrap{white-space:normal;min-width:140px;max-width:190px;overflow-wrap:anywhere}
-.invtable .propname{display:flex;align-items:center;gap:11px;min-width:220px;max-width:280px}
-.invtable .propname b{white-space:normal;line-height:1.35}
-.invtable .thumb{width:52px;height:52px;flex:0 0 52px;border-radius:7px;overflow:hidden;
+.invtable .propname{display:flex;align-items:center;gap:9px;min-width:0}
+.invtable .propname b{line-height:1.3}
+.invtable .thumb{position:relative;width:46px;height:46px;flex:0 0 46px;border-radius:7px;overflow:hidden;
 border:1px solid var(--line);background:#eef1f3;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:18px}
-.invtable .thumb img{width:100%;height:100%;object-fit:contain;object-position:center;display:block}
+.invtable .thumb img,.invtable .thumb video{width:100%;height:100%;object-fit:cover;object-position:center;display:block}
 .invtable .price{font-weight:650;text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
 .invtable th.price{text-align:right}
 .invtable .contact{font-variant-numeric:tabular-nums}
-.invtable .actions{display:flex;gap:6px;flex-wrap:nowrap;min-width:300px}
+.invtable .actions{display:flex;gap:4px;flex-wrap:wrap}
+.invtable .actions .btn.sm{padding:3px 7px;font-size:11.5px}
+.invtable .status-select{min-width:0;width:100%;padding:4px 20px 4px 7px;font-size:12px}
 .propcard{cursor:pointer}
 .propcard:hover{border-color:#c9d8e4}
 /* Property detail modal: upar images/videos slide, neeche saaf details table. */
@@ -195,7 +213,8 @@ border:1px solid var(--line);background:#eef1f3;display:flex;align-items:center;
 #mobilenav button.on{background:#e6f2fd;color:var(--blue2);font-weight:600;border-color:#bcd9f7}
 #side{position:fixed;z-index:40;height:100vh;overflow-y:auto;transform:translateX(-100%);transition:.2s}
 #side.open{transform:none;box-shadow:0 0 40px rgba(0,0,0,.18)}#burger{display:block}#main{padding:14px}
-.propimg{height:160px}.detailslider{height:min(320px,55vh)}.previewslider{height:200px}}
+.propimg{height:160px}.detailslider{height:min(320px,55vh)}.previewslider{height:200px}
+.invtable{min-width:700px}}
 </style>
 </head>
 <body>
@@ -689,6 +708,15 @@ function vDashboard() {
 /* ================= inventory ================= */
 let invFilter = { q: "", category: "", deal_type: "", status: "", maxPrice: "", size: "" };
 function mediaOf(pid) { return cache.media.filter(m => m.property_id === pid); }
+/* Video thumbnail: src ke aakhir mein #t=0.1 lagane se browser pehla frame
+   poster ki tarah dikha deta hai (sirf preload=metadata par aksar kala box
+   aata tha). Play overlay click par video chalti hai. */
+const videoPosterSrc = url => url + (url.includes("#") ? "" : "#t=0.1");
+const videoSlideHtml = url => `<span class="videowrap"><video controls preload="auto"
+  muted playsinline src="${esc(videoPosterSrc(url))}"></video>
+  <button type="button" class="playbtn" data-play aria-label="Play video">▶</button></span>`;
+const videoThumbHtml = url => `<video muted playsinline preload="auto"
+  src="${esc(videoPosterSrc(url))}"></video><span class="playbadge">▶</span>`;
 // The bucket is PRIVATE: no public URL is created. Use property_media.url
 // (external host) if present, otherwise a signed URL for storage_path
 // (resolved in loadAll, valid for 1 hour). Free and Standard users never
@@ -752,40 +780,44 @@ function statusCell(p) {
     ${opts.map(o => `<option ${o === cur ? "selected" : ""}>${o}</option>`).join("")}</select>`;
 }
 function propTable(list) {
-  const dash = v => v ? esc(v) : "—";
   const rows = list.map(p => {
-    const img = mediaOf(p.id).find(m => m.media_type !== "video" && mediaUrl(m));
+    const media = mediaOf(p.id).filter(m => mediaUrl(m));
+    const img = media.find(m => m.media_type !== "video");
+    const vid = isPremium() ? media.find(m => m.media_type === "video") : null;
+    const thumb = img ? `<img loading="lazy" src="${esc(mediaUrl(img))}" alt="">`
+      : vid ? videoThumbHtml(mediaUrl(vid)) : "⌂";
     const contact = p.contact ? esc(p.contact)
       : canSeeContact() ? '<span class="mut">No contact provided</span>'
       : '<span class="lock">🔒 Standard plan</span>';
+    const propSub = [p.category, p.deal_type, sizeTextOf(p), p.building_name]
+      .filter(Boolean).join(" · ");
+    const locSub = [blockSectorOf(p), p.landmark ? "Near " + p.landmark : ""]
+      .filter(Boolean).join(" · ");
     return `<tr data-prop-row="${p.id}" tabindex="0" title="Open property details">
-      <td><div class="propname"><span class="thumb">${img
-        ? `<img loading="lazy" src="${esc(mediaUrl(img))}" alt="">` : "⌂"}</span>
-        <span><b>${esc(p.title || "Property")}</b>${p.building_name
-          ? `<br><span class="mut">${esc(p.building_name)}</span>` : ""}</span></div></td>
-      <td class="wrap">${dash(p.category)}</td>
-      <td>${p.deal_type ? `<span class="badge">${esc(p.deal_type)}</span>` : "—"}</td>
-      <td>${dash(sizeTextOf(p))}</td>
-      <td class="wrap">${dash(p.location)}</td>
-      <td class="wrap">${dash(blockSectorOf(p))}</td>
-      <td class="wrap">${p.landmark ? "Near " + esc(p.landmark) : "—"}</td>
-      <td class="price">${fmtRs(p.price)}</td>
-      <td class="contact">${contact}</td>
+      <td><div class="propname"><span class="thumb">${thumb}</span>
+        <span><b>${esc(p.title || "Property")}</b>${propSub
+          ? `<br><span class="sub">${esc(propSub)}</span>` : ""}</span></div></td>
+      <td>${p.location ? esc(p.location) : "—"}${locSub
+        ? `<br><span class="sub">${esc(locSub)}</span>` : ""}</td>
+      <td class="price nowrap">${fmtRs(p.price)}</td>
+      <td class="contact nowrap">${contact}</td>
       <td>${statusCell(p)}</td>
-      <td>${fmtDate(p.created_at)}</td>
+      <td class="nowrap">${fmtDate(p.created_at)}</td>
       <td><div class="actions">
         <button class="btn ghost sm" data-detail="${p.id}">Detail</button>
         <button class="btn ghost sm" data-copy="${p.id}">Copy</button>
-        <button class="btn ${isShortlisted(p.id) ? "" : "ghost"} sm" data-short="${p.id}">
-          ${isShortlisted(p.id) ? "★ Shortlisted" : "☆ Shortlist"}</button>
+        <button class="btn ${isShortlisted(p.id) ? "" : "ghost"} sm" data-short="${p.id}"
+          title="${isShortlisted(p.id) ? "Shortlisted" : "Shortlist"}">${isShortlisted(p.id) ? "★" : "☆"}</button>
         ${isAdmin() ? `<button class="btn ghost sm" data-edit-prop="${p.id}">Edit</button>
         <button class="btn danger sm" data-del-prop="${p.id}">Delete</button>` : ""}
       </div></td></tr>`;
   }).join("");
   return `<div class="card tablewrap" style="padding:0"><table class="invtable">
-    <thead><tr><th>Property</th><th>Category / Type</th><th>Deal</th><th>Size</th>
-    <th>Location</th><th>Block / Sector</th><th>Landmark (Near)</th><th class="price">Price</th>
-    <th>Contact</th><th>Status</th><th>Added Date</th><th>Actions</th></tr></thead>
+    <colgroup><col style="width:27%"><col style="width:19%"><col style="width:11%">
+    <col style="width:12%"><col style="width:11%"><col style="width:8%">
+    <col style="width:12%"></colgroup>
+    <thead><tr><th>Property</th><th>Location</th><th class="price">Price</th>
+    <th>Contact</th><th>Status</th><th>Added</th><th>Actions</th></tr></thead>
     <tbody>${rows}</tbody></table></div>`;
 }
 async function changePropertyStatus(pid, status, selectEl) {
@@ -856,7 +888,7 @@ function mediaSlider(items, cls) {
   const multi = items.length > 1;
   return `<div class="slider ${cls}" data-slider>
     <div class="slides">${items.map(m => `<div class="slide">${m.media_type === "video"
-      ? `<video controls preload="metadata" src="${esc(mediaUrl(m))}"></video>`
+      ? videoSlideHtml(mediaUrl(m))
       : `<img loading="lazy" src="${esc(mediaUrl(m))}" alt="">`}</div>`).join("")}</div>
     ${multi ? `<button type="button" class="snav sprev" data-sprev aria-label="Previous image">‹</button>
     <button type="button" class="snav snext" data-snext aria-label="Next image">›</button>
@@ -868,6 +900,14 @@ function mediaSlider(items, cls) {
 function bindSliders(root = document) {
   root.querySelectorAll("[data-slider]").forEach(box => {
     if (box.dataset.bound) return; box.dataset.bound = "1";
+    box.querySelectorAll("[data-play]").forEach(btn => {
+      const v = btn.parentElement.querySelector("video");
+      if (!v) return;
+      btn.onclick = e => { e.stopPropagation(); v.muted = false; v.play(); };
+      v.addEventListener("play", () => { btn.style.display = "none"; });
+      v.addEventListener("pause", () => { btn.style.display = ""; });
+      v.addEventListener("ended", () => { btn.style.display = ""; });
+    });
     const slides = box.querySelector(".slides");
     const total = slides.children.length;
     if (total < 2) return;
@@ -906,7 +946,7 @@ function filePreviewHtml(files) {
     <div class="editmedia">${files.map((f, i) => `
       <div class="thumb">
         ${f.file.type.startsWith("video")
-          ? `<video muted preload="metadata" src="${esc(f.url)}"></video>`
+          ? `<span class="videowrap">${videoThumbHtml(f.url)}</span>`
           : `<img src="${esc(f.url)}" alt="">`}
         <div class="tbar"><span class="fname" title="${esc(f.file.name)}">${esc(f.file.name)}</span>
         <button type="button" class="btn danger sm" data-remove-file="${i}">Remove</button></div>
@@ -926,7 +966,7 @@ const pickFiles = input => [...input.files].map(file =>
 function propCard(p, opts = {}) {
   const media = mediaOf(p.id);
   const imgs = media.filter(m => m.media_type !== "video" && mediaUrl(m));
-  const vids = isPremium() ? media.filter(m => m.media_type === "video") : [];
+  const vids = isPremium() ? media.filter(m => m.media_type === "video" && mediaUrl(m)) : [];
   return `<div class="card propcard" data-prop-card="${p.id}" title="Open property details">
     <div class="row spread"><b>${esc(p.title || "Property")}</b>
       <span class="badge">${esc(p.status || "Available")}</span></div>
@@ -942,7 +982,7 @@ function propCard(p, opts = {}) {
       <span>${p.contact ? "📞 " + esc(p.contact)
         : canSeeContact() ? '<span class="mut">No contact provided</span>'
         : '<span class="lock">🔒 Contact available on Standard</span>'}</span></div>
-    ${mediaSlider(imgs, "propimg")}
+    ${mediaSlider([...imgs, ...vids], "propimg")}
     ${!isPremium() && media.some(m => m.media_type === "video")
       ? '<p class="lock">🔒 Video available on the Premium plan</p>' : ""}
     <div class="row mt">
@@ -1053,7 +1093,7 @@ function propertyEditForm(pid) {
     ${existing.length ? `<div class="editmedia">${existing.map(m => `
       <div class="thumb" data-thumb="${m.id}">
         ${mediaUrl(m) ? (m.media_type === "video"
-          ? `<video muted preload="metadata" src="${esc(mediaUrl(m))}"></video>`
+          ? `<span class="videowrap">${videoThumbHtml(mediaUrl(m))}</span>`
           : `<img loading="lazy" src="${esc(mediaUrl(m))}" alt="">`)
           : `<div style="height:72px;display:flex;align-items:center;justify-content:center" class="mut">No preview</div>`}
         <div class="tbar"><span>${m.media_type === "video" ? "Video" : "Image"}</span>
