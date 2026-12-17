@@ -151,17 +151,37 @@ color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;li
 .viewtoggle button{background:#fff;border:0;padding:6px 14px;font-size:13px;color:#36414c}
 .viewtoggle button.on{background:var(--blue);color:#fff;font-weight:600}
 .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
-.invtable{min-width:1240px}
-.invtable th{white-space:nowrap;position:sticky;top:0;z-index:1}
-.invtable td{vertical-align:middle;white-space:nowrap}
-.invtable td.wrap{white-space:normal;min-width:150px}
-.invtable .propname{display:flex;align-items:center;gap:10px;min-width:210px}
-.invtable .thumb{width:46px;height:46px;flex:0 0 46px;border-radius:6px;overflow:hidden;
+.invtable{min-width:1280px;font-size:13px}
+.invtable th{white-space:nowrap;position:sticky;top:0;z-index:1;padding:11px 12px;
+background:#f4f6f8;border-bottom:1px solid #d8dee3}
+.invtable td{vertical-align:middle;white-space:nowrap;padding:10px 12px;line-height:1.45}
+.invtable tbody tr{cursor:pointer;transition:background .1s}
+.invtable tbody tr:nth-child(even) td{background:#fbfcfd}
+.invtable tbody tr:hover td{background:#eef5fd}
+.invtable tbody tr:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.invtable td.wrap{white-space:normal;min-width:140px;max-width:190px;overflow-wrap:anywhere}
+.invtable .propname{display:flex;align-items:center;gap:11px;min-width:220px;max-width:280px}
+.invtable .propname b{white-space:normal;line-height:1.35}
+.invtable .thumb{width:52px;height:52px;flex:0 0 52px;border-radius:7px;overflow:hidden;
 border:1px solid var(--line);background:#eef1f3;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:18px}
 .invtable .thumb img{width:100%;height:100%;object-fit:contain;object-position:center;display:block}
-.invtable .price{font-weight:600}
-.invtable .actions{display:flex;gap:6px;flex-wrap:wrap;min-width:210px}
-.status-select{width:auto;min-width:124px;padding:5px 8px;font-weight:600}
+.invtable .price{font-weight:650;text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
+.invtable th.price{text-align:right}
+.invtable .contact{font-variant-numeric:tabular-nums}
+.invtable .actions{display:flex;gap:6px;flex-wrap:nowrap;min-width:300px}
+.propcard{cursor:pointer}
+.propcard:hover{border-color:#c9d8e4}
+/* Property detail modal: upar images/videos slide, neeche saaf details table. */
+.modal .box.propdetail{max-width:780px;padding:18px 20px 16px}
+.propdetail .detailslider{height:min(400px,58vh);margin:12px 0 4px}
+.detailtable{margin-top:12px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.detailtable th,.detailtable td{padding:9px 12px;vertical-align:top}
+.detailtable th{width:36%;text-transform:none;letter-spacing:0;font-size:12.5px;color:#5b6770;background:#f7f9fa}
+.detailtable td{font-weight:500;overflow-wrap:anywhere}
+.detailtable tr:nth-child(even) td{background:#fbfcfd}
+.detailtable tr:hover td{background:#f4f8fc}
+.detailactions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.status-select{width:auto;min-width:122px;padding:5px 26px 5px 9px;font-weight:600;background:#fff}
 .badge.st-available{background:#e4f3e5;color:var(--ok)}
 .badge.st-sold{background:#fde8e8;color:var(--bad)}
 .badge.st-rented{background:#e6f2fd;color:var(--blue2)}
@@ -738,7 +758,7 @@ function propTable(list) {
     const contact = p.contact ? esc(p.contact)
       : canSeeContact() ? '<span class="mut">No contact provided</span>'
       : '<span class="lock">🔒 Standard plan</span>';
-    return `<tr>
+    return `<tr data-prop-row="${p.id}" tabindex="0" title="Open property details">
       <td><div class="propname"><span class="thumb">${img
         ? `<img loading="lazy" src="${esc(mediaUrl(img))}" alt="">` : "⌂"}</span>
         <span><b>${esc(p.title || "Property")}</b>${p.building_name
@@ -750,7 +770,7 @@ function propTable(list) {
       <td class="wrap">${dash(blockSectorOf(p))}</td>
       <td class="wrap">${p.landmark ? "Near " + esc(p.landmark) : "—"}</td>
       <td class="price">${fmtRs(p.price)}</td>
-      <td>${contact}</td>
+      <td class="contact">${contact}</td>
       <td>${statusCell(p)}</td>
       <td>${fmtDate(p.created_at)}</td>
       <td><div class="actions">
@@ -764,7 +784,7 @@ function propTable(list) {
   }).join("");
   return `<div class="card tablewrap" style="padding:0"><table class="invtable">
     <thead><tr><th>Property</th><th>Category / Type</th><th>Deal</th><th>Size</th>
-    <th>Location</th><th>Block / Sector</th><th>Landmark (Near)</th><th>Price</th>
+    <th>Location</th><th>Block / Sector</th><th>Landmark (Near)</th><th class="price">Price</th>
     <th>Contact</th><th>Status</th><th>Added Date</th><th>Actions</th></tr></thead>
     <tbody>${rows}</tbody></table></div>`;
 }
@@ -907,7 +927,7 @@ function propCard(p, opts = {}) {
   const media = mediaOf(p.id);
   const imgs = media.filter(m => m.media_type !== "video" && mediaUrl(m));
   const vids = isPremium() ? media.filter(m => m.media_type === "video") : [];
-  return `<div class="card propcard">
+  return `<div class="card propcard" data-prop-card="${p.id}" title="Open property details">
     <div class="row spread"><b>${esc(p.title || "Property")}</b>
       <span class="badge">${esc(p.status || "Available")}</span></div>
     <p class="mut" style="margin:6px 0">${esc([p.category, p.deal_type,
@@ -993,6 +1013,21 @@ async function copyProperty(pid) {
 }
 function bindPropCards() {
   bindSliders();
+  /* Row/card click par detail modal khule; andar ke buttons, status
+     dropdown aur links apna kaam karein, modal na kholein. */
+  document.querySelectorAll("[data-prop-row],[data-prop-card]").forEach(el => {
+    el.onclick = e => {
+      if (e.target.closest("button,select,a,input,textarea,label")) return;
+      propDetail(el.dataset.propRow || el.dataset.propCard);
+    };
+    el.onkeydown = e => {
+      if ((e.key === "Enter" || e.key === " ") &&
+          !e.target.closest("button,select,a,input,textarea")) {
+        e.preventDefault();
+        propDetail(el.dataset.propRow || el.dataset.propCard);
+      }
+    };
+  });
   document.querySelectorAll("[data-short]").forEach(b => b.onclick = () => toggleShortlist(b.dataset.short));
   document.querySelectorAll("[data-detail]").forEach(b => b.onclick = () => propDetail(b.dataset.detail));
   document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copyProperty(b.dataset.copy));
@@ -1132,39 +1167,65 @@ function propDetail(pid) {
   const p = cache.properties.find(x => x.id === pid)
     || cache.shortlistProperties.find(x => x.id === pid); if (!p) return;
   const media = mediaOf(pid).filter(m => (isPremium() || m.media_type !== "video") && mediaUrl(m));
+  const status = p.status || "Available";
+  const contact = p.contact
+    ? `<a href="tel:${esc(p.contact.replace(/[^+\d]/g, ""))}">${esc(p.contact)}</a>`
+    : canSeeContact() ? "Not provided"
+    : "🔒 Hidden on the Free plan — contact available on Standard";
+  const rows = [
+    ["Category", p.category], ["Deal type", p.deal_type],
+    ["Size", sizeTextOf(p)], ["Location", p.location],
+    ["Block / Sector / Phase / Precinct", blockSectorOf(p)],
+    ["Landmark", p.landmark ? "Near " + p.landmark : ""],
+    ["Building Name / Number", p.building_name],
+    ["Lift Available", p.lift_available === true ? "Yes" : p.lift_available === false ? "No" : ""],
+    ["Utilities Available", p.utilities],
+    ["Price", fmtPriceCopy(p.price) || fmtRs(p.price)],
+    ["Contact", contact, true],
+    ["Owner / Dealer", p.owner_name],
+    ["Status", `<span class="badge ${statusClass(status)}">${esc(status)}</span>`, true],
+    ["Source group", p.source_group],
+    ["Added date", fmtDate(p.created_at)],
+  ].filter(([, v]) => v != null && String(v).trim() !== "");
   const wrap = document.createElement("div"); wrap.className = "modal";
-  wrap.innerHTML = `<div class="box"><div class="row spread"><h3 style="margin:0">${esc(p.title || "Property")}</h3>
-    <button class="btn ghost sm" data-x>✕</button></div>
-    <table>${[["Category",p.category],["Deal type",p.deal_type],["Status",p.status],
-      ["Building Name / Number",p.building_name],
-      ["Location",p.location],["Block / Sector / Phase / Precinct",blockSectorOf(p)],
-      ["Landmark",p.landmark ? "Near " + p.landmark : ""],
-      ["Size",sizeTextOf(p)],["Price",fmtRs(p.price)],
-      ["Utilities Available",p.utilities],
-      ["Lift Available",p.lift_available === true ? "Yes" : p.lift_available === false ? "No" : ""],
-      ["Contact",p.contact || (canSeeContact() ? "Not provided"
-        : "🔒 Hidden on the Free plan — contact available on Standard")],
-      ["Owner",p.owner_name || ""],
-      ["Source group",p.source_group || ""],["Added",fmtDate(p.created_at)]]
-      .filter(([,v]) => v).map(([k,v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join("")}</table>
-    ${p.notes ? `<p>${esc(p.notes)}</p>` : ""}
-    ${p.maps_url ? `<p><a href="${esc(p.maps_url)}" target="_blank" rel="noopener">View on Google Maps</a></p>` : ""}
-    ${p.original_message ? `<label>Original WhatsApp message</label>
-      <p class="mut" style="white-space:pre-wrap">${esc(p.original_message)}</p>` : ""}
+  wrap.innerHTML = `<div class="box propdetail" role="dialog" aria-modal="true" aria-label="Property details">
+    <div class="row spread"><h3 style="margin:0;font-size:17px">${esc(p.title || "Property")}</h3>
+    <span class="row"><span class="badge ${statusClass(status)}">${esc(status)}</span>
+    <button class="btn ghost sm" data-x aria-label="Close">✕ Close</button></span></div>
     ${mediaSlider(media, "detailslider")}
     ${effectivePlan() === "free"
       ? '<p class="lock">🔒 Contact details are available on Standard; videos on Premium.</p>'
-      : effectivePlan() === "standard"
+      : effectivePlan() === "standard" && mediaOf(pid).some(m => m.media_type === "video")
       ? '<p class="lock">🔒 Videos are available on the Premium plan.</p>' : ""}
-    <div class="row mt"><button class="btn" id="d-short">${isShortlisted(pid) ? "★ Shortlisted" : "☆ Add to shortlist"}</button>
-    <button class="btn ghost" id="d-copy">Copy</button></div>
-    </div>`;
+    <table class="detailtable"><tbody>
+      ${rows.map(([k, v, raw]) => `<tr><th>${k}</th><td>${raw ? v : esc(v)}</td></tr>`).join("")}
+    </tbody></table>
+    ${p.notes ? `<label>Notes</label><p style="margin:2px 0">${esc(p.notes)}</p>` : ""}
+    ${p.maps_url ? `<p><a href="${esc(p.maps_url)}" target="_blank" rel="noopener">View on Google Maps</a></p>` : ""}
+    ${p.original_message ? `<label>Original WhatsApp message</label>
+      <p class="mut" style="white-space:pre-wrap">${esc(p.original_message)}</p>` : ""}
+    <div class="detailactions">
+      <button class="btn ghost" id="d-copy">Copy</button>
+      <button class="btn ${isShortlisted(pid) ? "" : "ghost"}" id="d-short">${isShortlisted(pid) ? "★ Shortlisted" : "☆ Shortlist"}</button>
+      ${isAdmin() ? `<button class="btn ghost" id="d-edit">Edit</button>
+      <button class="btn danger" id="d-delete">Delete</button>` : ""}
+      <span style="flex:1"></span>
+      <button class="btn" data-x>Close</button>
+    </div></div>`;
   document.body.appendChild(wrap);
   bindSliders(wrap);
-  wrap.querySelector("[data-x]").onclick = () => wrap.remove();
-  wrap.querySelector("#d-short").onclick = () => { wrap.remove(); toggleShortlist(pid); };
+  const close = () => wrap.remove();
+  wrap.querySelectorAll("[data-x]").forEach(b => b.onclick = close);
+  wrap.onclick = e => { if (e.target === wrap) close(); };
+  wrap.onkeydown = e => { if (e.key === "Escape") close(); };
+  wrap.querySelector("#d-short").onclick = () => { close(); toggleShortlist(pid); };
   wrap.querySelector("#d-copy").onclick = () => copyProperty(pid);
+  if (isAdmin()) {
+    wrap.querySelector("#d-edit").onclick = () => { close(); propertyEditForm(pid); };
+    wrap.querySelector("#d-delete").onclick = () => { close(); deleteProperty(pid); };
+  }
 }
+
 function exportCsv(list) {
   const cols = ["title","category","deal_type","location","block_sector","landmark",
     "building_name","size","price","status","utilities","lift_available","contact","created_at"];
