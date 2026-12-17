@@ -144,6 +144,29 @@ border-radius:8px;overflow:hidden;border:1px solid var(--line);background:#f8f9f
 .previewslider .slide img,.previewslider .slide video{object-fit:contain;background:#f8f9fa}
 .previewslider .imgcount{position:absolute;right:8px;bottom:8px;background:rgba(31,39,46,.72);
 color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;line-height:1.5}
+
+/* Property Inventory professional table view (file-explorer style columns).
+   Table/Cards toggle; mobile par table horizontally scroll hoti hai. */
+.viewtoggle{display:inline-flex;border:1px solid #d1d8dd;border-radius:6px;overflow:hidden}
+.viewtoggle button{background:#fff;border:0;padding:6px 14px;font-size:13px;color:#36414c}
+.viewtoggle button.on{background:var(--blue);color:#fff;font-weight:600}
+.tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.invtable{min-width:1240px}
+.invtable th{white-space:nowrap;position:sticky;top:0;z-index:1}
+.invtable td{vertical-align:middle;white-space:nowrap}
+.invtable td.wrap{white-space:normal;min-width:150px}
+.invtable .propname{display:flex;align-items:center;gap:10px;min-width:210px}
+.invtable .thumb{width:46px;height:46px;flex:0 0 46px;border-radius:6px;overflow:hidden;
+border:1px solid var(--line);background:#eef1f3;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:18px}
+.invtable .thumb img{width:100%;height:100%;object-fit:contain;object-position:center;display:block}
+.invtable .price{font-weight:600}
+.invtable .actions{display:flex;gap:6px;flex-wrap:wrap;min-width:210px}
+.status-select{width:auto;min-width:124px;padding:5px 8px;font-weight:600}
+.badge.st-available{background:#e4f3e5;color:var(--ok)}
+.badge.st-sold{background:#fde8e8;color:var(--bad)}
+.badge.st-rented{background:#e6f2fd;color:var(--blue2)}
+.badge.st-hold{background:#fdf0dd;color:var(--warn)}
+.badge.st-expired{background:#eef1f3;color:#5b6770}
 .score{font-weight:600}.score.ex{color:var(--ok)}.score.gd{color:var(--blue2)}
 .score.fr{color:var(--warn)}.score.wk{color:var(--mut)}
 #mobilenav{display:none}
@@ -186,7 +209,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 const CATEGORIES = ["Residential Plots","Commercial Plots","Houses","Apartments / Flats",
   "Commercial Shops","Offices","Industrial Properties"];
-const STATUSES = ["Available","Under Negotiation","Sold","Rented","Inactive"];
+const STATUSES = ["Available","Sold","Rented","Hold","Expired"];
 const STAGES = ["New Lead","Contacted","Site Visit","Negotiation","Token-Booking","Closed Won","Closed Lost"];
 const MODULES = [
   ["dashboard","Dashboard"],["inventory","Property Inventory"],["inbox","WhatsApp Deal Inbox"],
@@ -697,6 +720,72 @@ async function propertyWrite(run, row) {
   return r;
 }
 
+let invView = "table";
+try { invView = localStorage.getItem("invView") === "cards" ? "cards" : "table"; } catch {}
+const statusClass = st => "st-" + String(st || "Available").toLowerCase().replace(/[^a-z]+/g, "-");
+function statusCell(p) {
+  const cur = p.status || "Available";
+  if (!isAdmin())
+    return `<span class="badge ${statusClass(cur)}">${esc(cur)}</span>`;
+  const opts = STATUSES.includes(cur) ? STATUSES : [cur, ...STATUSES];
+  return `<select class="status-select" data-status-prop="${p.id}" title="Change status">
+    ${opts.map(o => `<option ${o === cur ? "selected" : ""}>${o}</option>`).join("")}</select>`;
+}
+function propTable(list) {
+  const dash = v => v ? esc(v) : "—";
+  const rows = list.map(p => {
+    const img = mediaOf(p.id).find(m => m.media_type !== "video" && mediaUrl(m));
+    const contact = p.contact ? esc(p.contact)
+      : canSeeContact() ? '<span class="mut">No contact provided</span>'
+      : '<span class="lock">🔒 Standard plan</span>';
+    return `<tr>
+      <td><div class="propname"><span class="thumb">${img
+        ? `<img loading="lazy" src="${esc(mediaUrl(img))}" alt="">` : "⌂"}</span>
+        <span><b>${esc(p.title || "Property")}</b>${p.building_name
+          ? `<br><span class="mut">${esc(p.building_name)}</span>` : ""}</span></div></td>
+      <td class="wrap">${dash(p.category)}</td>
+      <td>${p.deal_type ? `<span class="badge">${esc(p.deal_type)}</span>` : "—"}</td>
+      <td>${dash(sizeTextOf(p))}</td>
+      <td class="wrap">${dash(p.location)}</td>
+      <td class="wrap">${dash(blockSectorOf(p))}</td>
+      <td class="wrap">${p.landmark ? "Near " + esc(p.landmark) : "—"}</td>
+      <td class="price">${fmtRs(p.price)}</td>
+      <td>${contact}</td>
+      <td>${statusCell(p)}</td>
+      <td>${fmtDate(p.created_at)}</td>
+      <td><div class="actions">
+        <button class="btn ghost sm" data-detail="${p.id}">Detail</button>
+        <button class="btn ghost sm" data-copy="${p.id}">Copy</button>
+        <button class="btn ${isShortlisted(p.id) ? "" : "ghost"} sm" data-short="${p.id}">
+          ${isShortlisted(p.id) ? "★ Shortlisted" : "☆ Shortlist"}</button>
+        ${isAdmin() ? `<button class="btn ghost sm" data-edit-prop="${p.id}">Edit</button>
+        <button class="btn danger sm" data-del-prop="${p.id}">Delete</button>` : ""}
+      </div></td></tr>`;
+  }).join("");
+  return `<div class="card tablewrap" style="padding:0"><table class="invtable">
+    <thead><tr><th>Property</th><th>Category / Type</th><th>Deal</th><th>Size</th>
+    <th>Location</th><th>Block / Sector</th><th>Landmark (Near)</th><th>Price</th>
+    <th>Contact</th><th>Status</th><th>Added Date</th><th>Actions</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+}
+async function changePropertyStatus(pid, status, selectEl) {
+  if (!isAdmin()) return;
+  const p = cache.properties.find(x => x.id === pid);
+  const prev = p?.status || "Available";
+  if (status === prev) return;
+  selectEl.disabled = true;
+  const { data, error } = await sb.from("properties")
+    .update({ status }).eq("id", pid).select("id,status");
+  if (error || !data?.length) {
+    selectEl.value = prev; selectEl.disabled = false;
+    return toast("Status could not be saved" + (error ? ": " + error.message : ""), false);
+  }
+  if (p) p.status = status;
+  const sp = cache.shortlistProperties.find(x => x.id === pid);
+  if (sp) sp.status = status;
+  toast(`Status changed to ${status}`);
+  await refresh();
+}
 function vInventory() {
   const f = invFilter;
   const list = cache.properties.filter(p =>
@@ -716,17 +805,28 @@ function vInventory() {
       <div><label>Max price (Rs)</label><input id="i-price" type="number" value="${esc(f.maxPrice)}"></div>
       <div><label>Size</label><input id="i-size" value="${esc(f.size)}" placeholder="240 / 10 / 1"></div>
     </div><div class="row mt"><button class="btn" id="i-go">Filter</button>
+      <span class="viewtoggle" role="group" aria-label="Inventory view">
+        <button type="button" id="i-view-table" class="${invView === "table" ? "on" : ""}">Table</button>
+        <button type="button" id="i-view-cards" class="${invView === "cards" ? "on" : ""}">Cards</button>
+      </span>
       <button class="btn ghost" id="i-csv">CSV export (${list.length})</button>
       <span class="mut">${list.length} properties ${effectivePlan() === "free"
         ? "— Free plan: 20 per day, contacts hidden"
         : effectivePlan() === "standard" ? "— Standard plan: 100 per day, videos on Premium" : ""}</span></div></div>
-    ${list.length ? `<div class="grid g2 propgrid">${list.map(p => propCard(p, { adminActions: isAdmin() })).join("")}</div>`
+    ${list.length ? (invView === "table" ? propTable(list)
+        : `<div class="grid g2 propgrid">${list.map(p => propCard(p, { adminActions: isAdmin() })).join("")}</div>`)
                    : empty("No properties match these filters.")}`;
   $("#i-go").onclick = () => { invFilter = { q: $("#i-q").value, category: $("#i-cat").value,
     deal_type: $("#i-deal").value, status: $("#i-status").value,
     maxPrice: $("#i-price").value, size: $("#i-size").value }; vInventory(); };
   $("#i-csv").onclick = () => exportCsv(list);
+  const setView = v => { invView = v;
+    try { localStorage.setItem("invView", v); } catch {} vInventory(); };
+  $("#i-view-table").onclick = () => setView("table");
+  $("#i-view-cards").onclick = () => setView("cards");
   bindPropCards();
+  if (isAdmin()) document.querySelectorAll("[data-status-prop]").forEach(sel =>
+    sel.onchange = () => changePropertyStatus(sel.dataset.statusProp, sel.value, sel));
 }
 /* Image slider: saari images ek hi box mein slide hoti hain — card par
    chhoti crop (180px), detail popup mein bari. Next/prev, dots, count
@@ -943,7 +1043,9 @@ function propertyEditForm(pid) {
     { k: "lift_available", label: "Lift Available", type: "select",
       options: [["", "—"], ["Yes", "Yes"], ["No", "No"]],
       value: p.lift_available === true ? "Yes" : p.lift_available === false ? "No" : "" },
-    { k: "status", label: "Status", type: "select", options: STATUSES, value: p.status || "Available" },
+    { k: "status", label: "Status", type: "select",
+      options: STATUSES.includes(p.status) ? STATUSES : [p.status || "Available", ...STATUSES],
+      value: p.status || "Available" },
     { k: "owner_name", label: "Owner name (optional)", value: p.owner_name },
     { k: "maps_url", label: "Maps URL (optional)", value: p.maps_url },
     { k: "notes", label: "Notes (visible to all plans — do not add contact numbers)", type: "textarea", value: p.notes },
