@@ -752,13 +752,13 @@ function parseSizeInput(v, fallbackUnit) {
     : /acre/.test(unitRaw) ? "Acres" : (fallbackUnit || null);
   return { size: Number(m[1]) || null, size_unit: unit };
 }
-const NEW_PROP_COLS = ["landmark", "block_sector", "utilities", "lift_available", "building_name"];
+const NEW_PROP_COLS = ["landmark", "block_sector", "utilities", "lift_available", "building_name", "rooms"];
 /* Insert/update a property row. If the new-columns migration has not run
    yet, retry once without the new columns (combined field goes to the old
    sector column) so saving never breaks in between. */
 async function propertyWrite(run, row) {
   let r = await run(row);
-  if (r.error && /landmark|block_sector|utilities|lift_available|building_name|schema cache|column/i.test(r.error.message || "")) {
+  if (r.error && /landmark|block_sector|utilities|lift_available|building_name|rooms|schema cache|column/i.test(r.error.message || "")) {
     const legacy = { ...row };
     NEW_PROP_COLS.forEach(k => delete legacy[k]);
     if (row.block_sector) { legacy.sector = row.block_sector; legacy.block = null; }
@@ -789,7 +789,7 @@ function propTable(list) {
     const contact = p.contact ? esc(p.contact)
       : canSeeContact() ? '<span class="mut">No contact provided</span>'
       : '<span class="lock">🔒 Standard plan</span>';
-    const propSub = [p.category, p.deal_type, sizeTextOf(p), p.building_name]
+    const propSub = [p.category, p.deal_type, sizeTextOf(p), p.rooms]
       .filter(Boolean).join(" · ");
     const locSub = [blockSectorOf(p), p.landmark ? "Near " + p.landmark : ""]
       .filter(Boolean).join(" · ");
@@ -841,7 +841,7 @@ async function changePropertyStatus(pid, status, selectEl) {
 function vInventory() {
   const f = invFilter;
   const list = cache.properties.filter(p =>
-    (!f.q || JSON.stringify([p.title, p.location, blockSectorOf(p), p.landmark, p.building_name]).toLowerCase().includes(f.q.toLowerCase())) &&
+    (!f.q || JSON.stringify([p.title, p.location, blockSectorOf(p), p.landmark, p.rooms]).toLowerCase().includes(f.q.toLowerCase())) &&
     (!f.category || p.category === f.category) && (!f.deal_type || p.deal_type === f.deal_type) &&
     (!f.status || p.status === f.status) &&
     (!f.maxPrice || (p.price != null && p.price <= Number(f.maxPrice))) &&
@@ -850,7 +850,7 @@ function vInventory() {
     `<option ${o === val ? "selected" : ""}>${o}</option>`).join("")}</select>`;
   $("#view").innerHTML = `
     <div class="card"><div class="grid g3">
-      <div><label>Search (location / block / landmark / building)</label><input id="i-q" value="${esc(f.q)}"></div>
+      <div><label>Search (location / block / landmark / rooms)</label><input id="i-q" value="${esc(f.q)}"></div>
       <div><label>Category</label>${sel("i-cat", CATEGORIES, f.category)}</div>
       <div><label>Deal type</label>${sel("i-deal", ["Sale","Rent"], f.deal_type)}</div>
       <div><label>Status</label>${sel("i-status", STATUSES, f.status)}</div>
@@ -971,7 +971,7 @@ function propCard(p, opts = {}) {
     <div class="row spread"><b>${esc(p.title || "Property")}</b>
       <span class="badge">${esc(p.status || "Available")}</span></div>
     <p class="mut" style="margin:6px 0">${esc([p.category, p.deal_type,
-      sizeTextOf(p), p.building_name, p.location, blockSectorOf(p),
+      sizeTextOf(p), p.rooms, p.location, blockSectorOf(p),
       p.landmark ? "Near " + p.landmark : ""].filter(Boolean).join(" · "))}</p>
     ${[p.utilities, p.lift_available === true ? "Lift available"
         : p.lift_available === false ? "No lift" : ""].filter(Boolean).length
@@ -1020,7 +1020,7 @@ function propertyCopyText(p) {
     ["Location", p.location],
     ["Block/Sector", blockSectorOf(p)],
     ["Landmark", p.landmark ? "Near " + p.landmark : ""],
-    ["Building", p.building_name],
+    ["Rooms", p.rooms],
     ["Size", sizeTextOf(p)],
     ["Price", fmtPriceCopy(p.price)],
     ["Contact", canSeeContact() ? p.contact : ""],
@@ -1110,7 +1110,7 @@ function propertyEditForm(pid) {
     { k: "location", label: "Location", value: p.location },
     { k: "block_sector", label: "Block / Sector / Phase / Precinct", value: blockSectorOf(p) },
     { k: "landmark", label: "Landmark (near)", value: p.landmark },
-    { k: "building_name", label: "Building Name / Number", value: p.building_name },
+    { k: "rooms", label: "Rooms (e.g. 2 Bed Lounge)", value: p.rooms },
     { k: "size_text", label: "Size (e.g. 240 Sq. Yards / 10 Marla)", value: sizeTextOf(p) },
     { k: "price", label: "Price (Rs)", type: "number", value: p.price },
     { k: "contact", label: "Contact", value: p.contact },
@@ -1217,7 +1217,7 @@ function propDetail(pid) {
     ["Size", sizeTextOf(p)], ["Location", p.location],
     ["Block / Sector / Phase / Precinct", blockSectorOf(p)],
     ["Landmark", p.landmark ? "Near " + p.landmark : ""],
-    ["Building Name / Number", p.building_name],
+    ["Rooms", p.rooms],
     ["Lift Available", p.lift_available === true ? "Yes" : p.lift_available === false ? "No" : ""],
     ["Utilities Available", p.utilities],
     ["Price", fmtPriceCopy(p.price) || fmtRs(p.price)],
@@ -1268,7 +1268,7 @@ function propDetail(pid) {
 
 function exportCsv(list) {
   const cols = ["title","category","deal_type","location","block_sector","landmark",
-    "building_name","size","price","status","utilities","lift_available","contact","created_at"];
+    "rooms","size","price","status","utilities","lift_available","contact","created_at"];
   const csv = [cols.join(",")].concat(list.map(p => cols.map(c =>
     `"${String((c === "block_sector" ? blockSectorOf(p)
       : c === "size" ? sizeTextOf(p)
@@ -1305,7 +1305,7 @@ function vInbox() {
       <div class="grid g3">
         ${F("title","Title")}${F("category","Category")}${F("dealType","Deal type (Sale/Rent)")}
         ${F("location","Location")}${F("blockSector","Block / Sector / Phase / Precinct")}${F("landmark","Landmark (near)")}
-        ${F("buildingName","Building Name / Number")}
+        ${F("rooms","Rooms (e.g. 2 Bed Lounge)")}
         <div><label>Size (e.g. 240 Sq. Yards / 10 Marla)</label>
           <input id="w-size" value="${esc([parsed.size, parsed.sizeUnit].filter(Boolean).join(" "))}"></div>
         ${F("price","Price (Rs)","number")}
@@ -1370,7 +1370,7 @@ async function saveInboxProperty() {
       if (!blockSectorOf(dupRow) && g("blockSector")) {
         patch.block_sector = g("blockSector"); patch.sector = g("blockSector"); patch.block = null; }
       if (!dupRow.landmark && g("landmark")) patch.landmark = g("landmark");
-      if (!dupRow.building_name && g("buildingName")) patch.building_name = g("buildingName");
+      if (!dupRow.rooms && g("rooms")) patch.rooms = g("rooms");
       if (!dupRow.utilities && g("utilities")) patch.utilities = g("utilities");
       if (dupRow.lift_available == null && g("liftAvailable"))
         patch.lift_available = g("liftAvailable") === "Yes";
@@ -1392,7 +1392,7 @@ async function saveInboxProperty() {
     const row = { title: g("title"), category: g("category"), deal_type: g("dealType"),
       location: g("location"), block_sector: g("blockSector"),
       sector: g("blockSector"), block: null,
-      landmark: g("landmark"), building_name: g("buildingName"),
+      landmark: g("landmark"), rooms: g("rooms"),
       utilities: g("utilities"),
       lift_available: g("liftAvailable") ? g("liftAvailable") === "Yes" : null,
       size: sizeParsed.size, size_unit: sizeParsed.size_unit,
@@ -1495,7 +1495,7 @@ function matchScore(lead, p) {
   const w = cache.config;
   const total = (w.location_weight + w.size_weight + w.budget_weight + w.features_weight) || 100;
   let loc = 0, size = 0, budget = 0, feat = 0;
-  const hay = [p.location, blockSectorOf(p), p.landmark, p.building_name, p.title].filter(Boolean).join(" ").toLowerCase();
+  const hay = [p.location, blockSectorOf(p), p.landmark, p.rooms, p.title].filter(Boolean).join(" ").toLowerCase();
   if (lead.location) loc = hay.includes(lead.location.toLowerCase()) ? 1
     : lead.location.toLowerCase().split(/\s+/).some(t => t.length > 2 && hay.includes(t)) ? 0.5 : 0;
   const ls = parseFloat(lead.size), ps = parseFloat(p.size);

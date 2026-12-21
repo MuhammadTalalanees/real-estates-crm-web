@@ -107,7 +107,8 @@ create table if not exists public.properties (
   block_sector     text,            -- combined Block / Sector / Phase / Precinct
   utilities        text,            -- utilities available (jo mention ho wahi)
   lift_available   boolean,         -- Yes/No; null = mention nahi hua
-  building_name    text,            -- Building Name / Number
+  building_name    text,            -- purana field, data mehfooz (UI mein nahi)
+  rooms            text,            -- Rooms (2 Bed Lounge / 3 Bed / 4 Rooms)
   created_by       uuid references public.profiles (id) on delete set null,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now()
@@ -519,7 +520,8 @@ select
   r.block_sector,
   r.utilities,
   r.lift_available,
-  r.building_name
+  r.building_name,
+  r.rooms
 from ranked r
 cross join me
 where me.uid is not null
@@ -570,7 +572,8 @@ select
   pr.block_sector,
   pr.utilities,
   pr.lift_available,
-  pr.building_name
+  pr.building_name,
+  pr.rooms
 from public.shortlist s
 join public.properties pr on pr.id = s.property_id
 where s.user_id = auth.uid();

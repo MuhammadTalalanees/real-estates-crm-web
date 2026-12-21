@@ -62,7 +62,7 @@ export function parseMessage(text) {
   const t = " " + orig.toLowerCase() + " ";
   const tn = " " + normWords(orig) + " ";
   const out = { title: "", category: "", dealType: "", location: "",
-    sector: "", block: "", blockSector: "", landmark: "", buildingName: "",
+    sector: "", block: "", blockSector: "", landmark: "", rooms: "",
     utilities: "", liftAvailable: "", size: "", sizeUnit: "", price: null,
     contact: "", ownerName: "" };
 
@@ -135,28 +135,27 @@ export function parseMessage(text) {
       out.landmark = road[1].trim();
   }
 
-  // Building name / number: "building name: X", "Building No. 12",
-  // "Tower 3", or a named "... Tower/Plaza/Residency/Heights/Building".
-  m = orig.match(/\bbuilding\s*(?:name)?\s*[:\-]\s*([^,.;\n]+)/i)
-    || orig.match(/\bbuilding\s*(?:no\.?|number|#)\s*([a-z0-9\-]+)/i)
-    || orig.match(/\btower\s*(?:no\.?|number|#)\s*([a-z0-9\-]+)/i)
-    || orig.match(/\b([A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*){0,3}\s+(?:Tower|Plaza|Residency|Heights|Building|Apartments|Arcade))\b/)
-    || orig.match(/\b((?:[a-z][\w&.'-]*\s+){1,2}(?:tower|plaza|residency|heights|building|apartments|arcade))\b/i);
-  if (m) {
-    let b = m[1].trim().replace(/\s+(demand|dem|price|rate|rent|contact)\b.*$/i, "").trim();
-    if (/^building\s*(?:no|number|#)/i.test(m[0])) b = "Building " + b.toUpperCase();
-    else if (/^tower\b/i.test(m[0]) && !/tower/i.test(b)) b = "Tower " + b.toUpperCase();
-    else {
-      // Drop lead-in words ("bed flat in karachi heights" -> "Karachi Heights").
-      const stop = /^(bed|bath|flat|apartment|house|plot|shop|in|at|near|the|for|sale|rent|available|hai|mein)$/i;
-      const words = b.split(/\s+/);
-      while (words.length > 2 && stop.test(words[0])) words.shift();
-      b = titleCase(words.join(" "));
-      if (stop.test(words[0])) b = "";
-    }
-    // A bare area name + "Apartments" is the area, not a building name.
-    if (b && b.length <= 80 && normWords(b) !== normWords(out.location + " apartments"))
-      out.buildingName = b;
+  // Rooms: "2 bed lounge", "3 BHK", "4 kamre", "rooms: 4", "do kamre".
+  // Mention na ho to EMPTY — invent kuch nahi.
+  {
+    const numWords = { one: "1", two: "2", three: "3", four: "4", five: "5",
+      six: "6", ek: "1", do: "2", teen: "3", char: "4", chaar: "4",
+      paanch: "5", panch: "5", chhe: "6", cheh: "6" };
+    const NUM = "(\\d+|one|two|three|four|five|six|ek|do|teen|char|chaar|paanch|panch|chhe|cheh)";
+    let rm = t.match(new RegExp("\\b" + NUM + "\\s*(?:bed(?:room)?s?|bhk)\\b([^,.;\\n]{0,30})"))
+      || t.match(new RegExp("\\b" + NUM + "\\s*(?:kamre|kamray|kamra|rooms?)\\b([^,.;\\n]{0,30})"))
+      || t.match(/\brooms?\s*[:\-]\s*(\d+)\b/);
+    if (rm) {
+      const n = numWords[rm[1]] || rm[1];
+      const isKamra = /kamr|rooms?\b/.test(rm[0]) && !/bed|bhk/.test(rm[0]);
+      const tail = rm[2] || "";
+      const extras = [];
+      if (/\blounge\b/.test(tail)) extras.push("Lounge");
+      if (/\bdrawing\b/.test(tail)) extras.push("Drawing");
+      if (/\bdining\b/.test(tail)) extras.push("Dining");
+      out.rooms = n + (isKamra ? (n === "1" ? " Room" : " Rooms") : " Bed")
+        + (extras.length ? " " + extras.join(" ") : "");
+    } else if (/\bstudio\b/.test(t)) out.rooms = "Studio";
   }
 
   // Lift: clear yes/no only; not mentioned stays EMPTY.

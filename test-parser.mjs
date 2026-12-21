@@ -35,8 +35,8 @@ function check(name, cond, detail) {
   check("adhoora: size EMPTY", p.size === "" && p.sizeUnit === "", p);
   check("adhoora: price null", p.price === null, p);
   check("adhoora: contact EMPTY", p.contact === "", p);
-  check("adhoora: landmark/building/utilities/lift EMPTY",
-    p.landmark === "" && p.buildingName === "" && p.utilities === "" && p.liftAvailable === "", p);
+  check("adhoora: landmark/rooms/utilities/lift EMPTY",
+    p.landmark === "" && p.rooms === "" && p.utilities === "" && p.liftAvailable === "", p);
 }
 
 // 3) Rent — kiraya lakh mein
@@ -170,14 +170,14 @@ for (const [msg, want] of [
 }
 
 
-// 12) Naye fields: landmark / building / lift / utilities (16 Dec 2026)
+// 12) Naye fields: landmark / rooms / lift / utilities (16-21 Dec 2026)
 {
   const a = parseMessage("Apartment for sale Block 02 Gulistan-e-Johar near Main University Road, demand 1.06 crore").parsed;
   check("new: landmark near", a.landmark === "Main University Road", a);
   check("new: blockSector Block 02", a.blockSector === "Block 02", a);
   check("new: price 1.06cr", a.price === 10600000, a);
   const b = parseMessage("3 bed flat in Karachi Heights, Gulshan-e-Iqbal Block 13, lift available, bijli gas pani available, rent 85000").parsed;
-  check("new: building name", b.buildingName === "Karachi Heights", b);
+  check("new: rooms 3 Bed", b.rooms === "3 Bed", b);
   check("new: lift Yes", b.liftAvailable === "Yes", b);
   check("new: utilities list", b.utilities === "Electricity, Gas, Water", b);
   const c = parseMessage("Flat for rent Clifton, no lift, rent 60000").parsed;
@@ -236,7 +236,7 @@ for (const [msg, want] of [
     "3 bed flat kiraye par, Al-Noor Residency, Gulshan-e-Iqbal Block 13-D, lift mojood hai, " +
     "all utilities available, kiraya 85, dealer: Imran Sheikh 0322-4445556").parsed;
   check("real6: rent 85 = 85000", a.price === 85000 && a.dealType === "Rent", a);
-  check("real6: building Al-Noor Residency", a.buildingName === "Al-Noor Residency", a);
+  check("real6: rooms 3 Bed", a.rooms === "3 Bed", a);
   check("real6: lift mojood = Yes, all utilities",
     a.liftAvailable === "Yes" && a.utilities === "All utilities available", a);
   check("real6: dealer Imran Sheikh", a.ownerName === "Imran Sheikh", a);
@@ -255,6 +255,20 @@ for (const [msg, want] of [
   check("real10: office rent 1.5 lakh", c.price === 150000 && c.category === "Offices" && c.dealType === "Rent", c);
   const d = parseMessage("Flat available hai, details call par milengi").parsed;
   check("real11: adhoora message price/location EMPTY", d.price === null && d.location === "", d);
+}
+
+// 14) Rooms field Building Name ki jagah (21 Dec 2026)
+{
+  const a = parseMessage("2 bed lounge flat Gulistan-e-Johar, demand 85, contact 0300-1234567").parsed;
+  check("rooms: 2 bed lounge", a.rooms === "2 Bed Lounge", a);
+  const b = parseMessage("3 BHK apartment Clifton, rent 90 hazar").parsed;
+  check("rooms: 3 BHK = 3 Bed", b.rooms === "3 Bed", b);
+  const c = parseMessage("4 kamre wala ghar North Nazimabad, demand 2 crore").parsed;
+  check("rooms: 4 kamre = 4 Rooms", c.rooms === "4 Rooms", c);
+  const d = parseMessage("240 sq yard plot Bahria Town, demand 1.25 crore").parsed;
+  check("rooms: plot par EMPTY (invent nahi)", d.rooms === "", d);
+  const e = parseMessage("2 bed drawing dining flat DHA Phase 6, rent 120000").parsed;
+  check("rooms: 2 Bed Drawing Dining", e.rooms === "2 Bed Drawing Dining", e);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
