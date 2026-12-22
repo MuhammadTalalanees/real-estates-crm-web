@@ -1165,22 +1165,31 @@ function shareTextFor(props, url) {
   return `${props.length === 1 ? "Property details" : props.length + " properties"}:\n` +
     lines.join("\n") + `\n\nView photos & full details:\n${url}`;
 }
-/* Share link Edge Function (supabase/functions/share) se jata hai taaki
-   WhatsApp/Facebook preview mein asli property image ka thumbnail aaye —
-   crawler JS nahi chalata, function server-side OG tags deta hai aur
-   insaan ko wahi bina-login shared page par bhej deta hai. Function abhi
-   deploy na ho to purana direct link hi share hota hai, share tootta nahi. */
+/* Share link saaf wala: Cloudflare Worker (cloudflare/worker.js) ka
+   link <SHARE_LINK_BASE>/<token> — WhatsApp/Facebook preview mein asli
+   property image ka thumbnail aata hai, insaan ko wahi bina-login
+   view-only shared page milta hai. Worker abhi deploy na ho (base khali
+   ya link na chale) to purana Edge Function link, warna direct link —
+   share kabhi tootta nahi. */
 async function shareUrlFor(shareId) {
   const direct = `${location.origin}${location.pathname}?share=${shareId}`;
+  const probe = async (url) => {
+    try {
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 4000);
+      const r = await fetch(url, { method: "GET", signal: ctl.signal });
+      clearTimeout(t);
+      return r.ok;
+    } catch { return false; }
+  };
+  const base = String(window.SHARE_LINK_BASE || "").replace(/\/$/, "");
+  if (base) {
+    const clean = `${base}/${shareId}`;
+    if (await probe(clean)) return clean;
+  }
   const fn = `${String(window.SUPABASE_URL || "").replace(/\/$/, "")}` +
     `/functions/v1/share?id=${shareId}`;
-  try {
-    const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 4000);
-    const r = await fetch(fn, { method: "GET", signal: ctl.signal });
-    clearTimeout(t);
-    if (r.ok) return fn;
-  } catch { /* function deploy nahi — direct link */ }
+  if (await probe(fn)) return fn;
   return direct;
 }
 async function shareProperties(ids) {
