@@ -1147,6 +1147,24 @@ function shareTextFor(props, url) {
   return `${props.length === 1 ? "Property details" : props.length + " properties"}:\n` +
     lines.join("\n") + `\n\nView photos & full details:\n${url}`;
 }
+/* Share link Edge Function (supabase/functions/share) se jata hai taaki
+   WhatsApp/Facebook preview mein asli property image ka thumbnail aaye —
+   crawler JS nahi chalata, function server-side OG tags deta hai aur
+   insaan ko wahi bina-login shared page par bhej deta hai. Function abhi
+   deploy na ho to purana direct link hi share hota hai, share tootta nahi. */
+async function shareUrlFor(shareId) {
+  const direct = `${location.origin}${location.pathname}?share=${shareId}`;
+  const fn = `${String(window.SUPABASE_URL || "").replace(/\/$/, "")}` +
+    `/functions/v1/share?id=${shareId}`;
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 4000);
+    const r = await fetch(fn, { method: "GET", signal: ctl.signal });
+    clearTimeout(t);
+    if (r.ok) return fn;
+  } catch { /* function deploy nahi — direct link */ }
+  return direct;
+}
 async function shareProperties(ids) {
   ids = [...new Set(ids)].filter(Boolean);
   if (!ids.length) return toast("Select at least one property to share", false);
@@ -1164,7 +1182,7 @@ async function shareProperties(ids) {
       ? "Share needs the database update first — please apply the share migration."
       : "Share link could not be created: " + (error?.message || "unknown error"), false);
   }
-  const url = `${location.origin}${location.pathname}?share=${data.id}`;
+  const url = await shareUrlFor(data.id);
   const text = shareTextFor(props.length ? props : ids.map(id => ({ id })), url);
   const wrap = document.createElement("div");
   wrap.className = "modal confirm-modal";

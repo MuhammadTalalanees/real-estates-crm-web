@@ -1,0 +1,9 @@
+# Supabase project config (sirf Edge Functions ke liye rakha hai).
+# share function public hai: WhatsApp/Facebook crawler ke paas koi
+# login/JWT nahi hota, share token (unguessable UUID) hi pehchan hai.
+# Data phir bhi sirf get_shared_properties RPC se aata hai, jo sirf
+# usi share ki properties deta hai.
+project_id = "tipiurzontgcblsqzbkz"
+
+[functions.share]
+verify_jwt = false
