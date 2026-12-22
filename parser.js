@@ -63,6 +63,7 @@ export function parseMessage(text) {
   const tn = " " + normWords(orig) + " ";
   const out = { title: "", category: "", dealType: "", location: "",
     sector: "", block: "", blockSector: "", landmark: "", rooms: "",
+    locationFeatures: "",
     utilities: "", liftAvailable: "", size: "", sizeUnit: "", price: null,
     contact: "", ownerName: "" };
 
@@ -133,6 +134,78 @@ export function parseMessage(text) {
     const road = orig.match(/\b((?:Main\s+)?[A-Z][\w.'-]*(?:\s+[A-Z][\w.'-]*){0,2}\s+(?:Road|Avenue|Boulevard|Highway))\b/);
     if (road && !normWords(out.location).startsWith(normWords(road[1])))
       out.landmark = road[1].trim();
+  }
+
+
+  // Location Features / Attributes: sirf jo message mein mention ho —
+  // corner, facing, main road, near school/market/masjid, boundary wall,
+  // developed area waghera. Mention na ho to EMPTY. Contact number is
+  // field mein kabhi nahi jata (explicit label mein likha ho tab bhi
+  // hata diya jata hai), kyunke ye field sab plans ko dikhta hai.
+  {
+    const stripContact = v => v
+      .replace(/(?:\+92|0)3\d{2}[- ]?\d{7}/g, "")
+      .replace(/\b\d{7,}\b/g, "")
+      .replace(/\s{2,}/g, " ").replace(/^[\s,;:\-]+|[\s,;:\-]+$/g, "").trim();
+    const feats = [];
+    const addFeat = label => {
+      if (label && !feats.some(f => f.toLowerCase().includes(label.toLowerCase())))
+        feats.push(label);
+    };
+    // Explicit label: "Location Features: corner, facing park" /
+    // "Attributes - developed area" — jaisa likha hai waisa (contact hata kar).
+    const explicit = orig.match(
+      /\b(?:location\s+features(?:\s*\/\s*attributes)?|location\s+attributes|features|attributes)\s*[:\-]\s*([^\n;]+)/i);
+    if (explicit) {
+      const v = stripContact(explicit[1]
+        .replace(/\s+(demand|dem|price|rate|asking|final|rent|kiraya|contact|call|rabta)\b.*$/i, ""));
+      if (v && v.length <= 160) addFeat(v);
+    }
+    const negated = (idx, len) =>
+      /\b(no|not|nahi|nahin|without)\b[^,.;]{0,16}$/.test(t.slice(Math.max(0, idx - 20), idx)) ||
+      /^\s*(nahi|nahin|not available|unavailable)\b/.test(t.slice(idx + len));
+    const detect = (label, re) => {
+      const mm = t.match(re);
+      if (mm && !negated(mm.index, mm[0].length)) addFeat(label);
+      return !!mm;
+    };
+    // Facing direction: "west facing", "east open" waghera.
+    const facing = t.match(/\b(north|south|east|west)\s*(?:facing|open)\b/);
+    if (facing && !negated(facing.index, facing[0].length))
+      addFeat(titleCase(facing[1]) + " Facing");
+    detect("Corner", /\b(?:double\s+)?corner\b/);
+    const facingPark = detect("Facing Park",
+      /\b(?:park\s+facing|facing\s+(?:the\s+)?park|park\s+ke\s+(?:samne|saamne))\b/);
+    detect("Facing Main Road",
+      /\b(?:main\s+road\s+facing|facing\s+(?:the\s+)?main\s+road)\b/);
+    if (!feats.includes("Facing Main Road"))
+      detect("On Main Road",
+        /\b(?:on\s+(?:the\s+)?main\s+road|main\s+road\s+(?:par|per|location)|main\s+road\s+location)\b/);
+    // Road width: "40 ft wide road", "60 feet road".
+    const roadW = t.match(/\b(\d{2,3})\s*(?:ft|feet|foot)\s+(?:wide\s+)?road\b/);
+    if (roadW) addFeat(roadW[1] + " Ft Wide Road");
+    else detect("Wide Road", /\bwide\s+road\b/);
+    // Near amenities (generic): near school / market / masjid waghera,
+    // Roman Urdu: school ke qareeb, market qareeb.
+    const amenities = [["School", "school"], ["College", "college"],
+      ["University", "university"], ["Hospital", "hospital"],
+      ["Market", "market|bazaar|bazar"], ["Masjid", "masjid|mosque"],
+      ["Park", "park"], ["Bus Stop", "bus stop"]];
+    for (const [label, words] of amenities) {
+      if (label === "Park" && facingPark) continue;
+      detect("Near " + label, new RegExp(
+        "\\b(?:near|nearby|close to|qareeb|pass)\\s+(?:the\\s+)?(?:" + words + ")\\b" +
+        "|\\b(?:" + words + ")\\s+(?:ke\\s+)?(?:qareeb|pass|nearby)\\b"));
+    }
+    detect("Boundary Wall", /\bboundary\s+wall\b/);
+    detect("Developed Area", /\bdeveloped\s+(?:area|society|block)\b/);
+    detect("Gated Community", /\bgated\s+(?:community|society|block)\b/);
+    detect("Prime Location", /\bprime\s+location\b/);
+    detect("Ideal Location", /\bideal\s+location\b/);
+    detect("Possession Available", /\bpossession\s+(?:available|hai|mil\s+jayegi)\b/);
+    detect("Clear Title", /\bclear\s+title\b/);
+    detect("All Dues Clear", /\ball\s+dues\s+clear\b/);
+    out.locationFeatures = stripContact(feats.join(", "));
   }
 
   // Rooms: "2 bed lounge", "3 BHK", "4 kamre", "rooms: 4", "do kamre".

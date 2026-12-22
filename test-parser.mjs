@@ -23,6 +23,8 @@ function check(name, cond, detail) {
   check("full: contact", p.contact === "0300-1234567", p);
   check("full: blockSector combined", p.blockSector === "Precinct 12, Block C", p);
   check("full: no facing/corner fields", !("facing" in p) && !("corner" in p), p);
+  check("full: locationFeatures west facing corner",
+    p.locationFeatures === "West Facing, Corner", p);
   check("full: confidence 1", confidence === 1, confidence);
 }
 
@@ -37,6 +39,7 @@ function check(name, cond, detail) {
   check("adhoora: contact EMPTY", p.contact === "", p);
   check("adhoora: landmark/rooms/utilities/lift EMPTY",
     p.landmark === "" && p.rooms === "" && p.utilities === "" && p.liftAvailable === "", p);
+  check("adhoora: locationFeatures EMPTY", p.locationFeatures === "", p);
 }
 
 // 3) Rent — kiraya lakh mein
@@ -269,6 +272,27 @@ for (const [msg, want] of [
   check("rooms: plot par EMPTY (invent nahi)", d.rooms === "", d);
   const e = parseMessage("2 bed drawing dining flat DHA Phase 6, rent 120000").parsed;
   check("rooms: 2 Bed Drawing Dining", e.rooms === "2 Bed Drawing Dining", e);
+}
+
+
+// 15) Location Features / Attributes (22 Dec 2026, Notes ki jagah)
+{
+  const a = parseMessage("240 sq yard plot Bahria Town corner near school, demand 1.25 crore, contact 0300-1234567").parsed;
+  check("features: corner + near school", a.locationFeatures === "Corner, Near School", a);
+  check("features: contact field mein nahi", !a.locationFeatures.includes("0300"), a);
+  const b = parseMessage("Flat Gulshan facing park, boundary wall, developed area, rent 60000").parsed;
+  check("features: facing park/boundary/developed",
+    b.locationFeatures === "Facing Park, Boundary Wall, Developed Area", b);
+  const c = parseMessage("House North Nazimabad main road par, market ke qareeb, masjid qareeb, demand 2 crore").parsed;
+  check("features: main road/market/masjid roman urdu",
+    c.locationFeatures === "On Main Road, Near Market, Near Masjid", c);
+  const d = parseMessage("Plot Scheme 33, 200 sq yard, demand 85 lakh").parsed;
+  check("features: mention na ho to EMPTY", d.locationFeatures === "", d);
+  const e = parseMessage("Location Features: corner, 40 ft wide road, contact 0300-1234567\nPlot for sale, demand 1 crore").parsed;
+  check("features: explicit label, contact hata",
+    e.locationFeatures === "corner, 40 ft wide road", e);
+  const f = parseMessage("Plot for sale Scheme 33, not corner, no boundary wall, demand 85 lakh").parsed;
+  check("features: negated mention nahi bharta", f.locationFeatures === "", f);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

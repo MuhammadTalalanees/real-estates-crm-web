@@ -204,6 +204,7 @@ Deno.serve(async (req: Request) => {
       p.rooms,
       p.block_sector,
       p.landmark ? `Near ${p.landmark}` : "",
+      p.location_features || p.notes || "",
       p.status,
     ].filter(Boolean);
     description = (bits.join(" · ") ||

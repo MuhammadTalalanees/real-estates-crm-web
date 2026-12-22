@@ -770,6 +770,10 @@ function isShortlisted(pid) { return cache.shortlist.some(s => s.property_id ===
 /* Combined "Block / Sector / Phase / Precinct" — new column, with the old
    sector/block columns as fallback for rows saved before the migration. */
 const blockSectorOf = p => p.block_sector || [p.sector, p.block].filter(Boolean).join(", ");
+/* Location Features / Attributes purane "notes" column mein tha; database
+   column location_features rename ho raha hai (migration-location-features).
+   Migration se pehle notes, baad mein location_features — dono parho. */
+const locationFeaturesOf = p => p?.location_features ?? p?.notes ?? "";
 const sizeTextOf = p => p.size ? p.size + (p.size_unit ? " " + p.size_unit : "") : "";
 /* Size is ONE field in the UI ("240 Sq. Yards"); the unit is parsed out of
    the text and stored internally — there is no separate Size Unit field. */
@@ -791,12 +795,22 @@ const NEW_PROP_COLS = ["landmark", "block_sector", "utilities", "lift_available"
    sector column) so saving never breaks in between. */
 async function propertyWrite(run, row) {
   let r = await run(row);
-  if (r.error && /landmark|block_sector|utilities|lift_available|building_name|rooms|schema cache|column/i.test(r.error.message || "")) {
+  if (r.error && /landmark|block_sector|utilities|lift_available|building_name|rooms|location_features|schema cache|column/i.test(r.error.message || "")) {
     const legacy = { ...row };
-    NEW_PROP_COLS.forEach(k => delete legacy[k]);
-    if (row.block_sector) { legacy.sector = row.block_sector; legacy.block = null; }
+    /* Location-features rename migration abhi nahi chali: purane notes
+       column mein save kar do, data zaya na ho. */
+    if (/location_features/i.test(r.error.message || "") && "location_features" in legacy) {
+      legacy.notes = legacy.location_features;
+      delete legacy.location_features;
+    }
+    if (/landmark|block_sector|utilities|lift_available|building_name|rooms/i.test(r.error.message || "")) {
+      NEW_PROP_COLS.forEach(k => delete legacy[k]);
+      if (row.block_sector) { legacy.sector = row.block_sector; legacy.block = null; }
+    }
+    const strippedNew = NEW_PROP_COLS.some(k => k in row && !(k in legacy));
     r = await run(legacy);
-    if (!r.error) toast("Saved. New fields will store once the database update is applied.");
+    if (!r.error && strippedNew)
+      toast("Saved. New fields will store once the database update is applied.");
   }
   return r;
 }
@@ -824,7 +838,9 @@ function propTable(list) {
       : '<span class="lock">🔒 Standard plan</span>';
     const propSub = [p.category, p.deal_type, sizeTextOf(p), p.rooms]
       .filter(Boolean).join(" · ");
-    const locSub = [blockSectorOf(p), p.landmark ? "Near " + p.landmark : ""]
+    const locSub = [blockSectorOf(p), p.landmark ? "Near " + p.landmark : "",
+      locationFeaturesOf(p)
+        ? "Location Features / Attributes: " + locationFeaturesOf(p) : ""]
       .filter(Boolean).join(" · ");
     return `<tr data-prop-row="${p.id}" tabindex="0" title="Open property details"
         class="${selectedProps.has(p.id) ? "rowselected" : ""}">
@@ -879,7 +895,7 @@ async function changePropertyStatus(pid, status, selectEl) {
 function vInventory() {
   const f = invFilter;
   const list = cache.properties.filter(p =>
-    (!f.q || JSON.stringify([p.title, p.location, blockSectorOf(p), p.landmark, p.rooms]).toLowerCase().includes(f.q.toLowerCase())) &&
+    (!f.q || JSON.stringify([p.title, p.location, blockSectorOf(p), p.landmark, p.rooms, locationFeaturesOf(p)]).toLowerCase().includes(f.q.toLowerCase())) &&
     (!f.category || p.category === f.category) && (!f.deal_type || p.deal_type === f.deal_type) &&
     (!f.status || p.status === f.status) &&
     (!f.maxPrice || (p.price != null && p.price <= Number(f.maxPrice))) &&
@@ -888,7 +904,7 @@ function vInventory() {
     `<option ${o === val ? "selected" : ""}>${o}</option>`).join("")}</select>`;
   $("#view").innerHTML = `
     <div class="card"><div class="grid g3">
-      <div><label>Search (location / block / landmark / rooms)</label><input id="i-q" value="${esc(f.q)}"></div>
+      <div><label>Search (location / block / landmark / rooms / features)</label><input id="i-q" value="${esc(f.q)}"></div>
       <div><label>Category</label>${sel("i-cat", CATEGORIES, f.category)}</div>
       <div><label>Deal type</label>${sel("i-deal", ["Sale","Rent"], f.deal_type)}</div>
       <div><label>Status</label>${sel("i-status", STATUSES, f.status)}</div>
@@ -1022,6 +1038,8 @@ function propCard(p, opts = {}) {
       ? `<p class="mut" style="margin:0 0 6px">${esc([p.utilities,
           p.lift_available === true ? "Lift available"
           : p.lift_available === false ? "No lift" : ""].filter(Boolean).join(" · "))}</p>` : ""}
+    ${locationFeaturesOf(p)
+      ? `<p class="mut" style="margin:0 0 6px"><b>Location Features / Attributes:</b> ${esc(locationFeaturesOf(p))}</p>` : ""}
     <div class="row spread"><span class="stat" style="font-size:20px">${fmtRs(p.price)}</span>
       <span>${p.contact ? "📞 " + esc(p.contact)
         : canSeeContact() ? '<span class="mut">No contact provided</span>'
@@ -1073,7 +1091,7 @@ function propertyCopyText(p) {
     ["Lift", p.lift_available === true ? "Yes" : p.lift_available === false ? "No" : ""],
     ["Utilities", p.utilities],
     ["Status", p.status],
-    ["Notes", p.notes],
+    ["Location Features / Attributes", locationFeaturesOf(p)],
     ["Maps", p.maps_url],
   ].filter(([, v]) => v != null && String(v).trim() !== "");
   return ["*Property Details*",
@@ -1274,7 +1292,7 @@ async function renderShared(shareId) {
       <table class="detailtable"><tbody>
         ${rows.map(([k, v, raw]) => `<tr><th>${k}</th><td>${raw ? v : esc(v)}</td></tr>`).join("")}
       </tbody></table>
-      ${p.notes ? `<label>Notes</label><p style="margin:2px 0">${esc(p.notes)}</p>` : ""}
+      ${locationFeaturesOf(p) ? `<label>Location Features / Attributes</label><p style="margin:2px 0">${esc(locationFeaturesOf(p))}</p>` : ""}
       ${p.maps_url ? `<p><a href="${esc(p.maps_url)}" target="_blank" rel="noopener">View on Google Maps</a></p>` : ""}
     </div>`;
   };
@@ -1359,7 +1377,7 @@ function propertyEditForm(pid) {
       value: p.status || "Available" },
     { k: "owner_name", label: "Owner name (optional)", value: p.owner_name },
     { k: "maps_url", label: "Maps URL (optional)", value: p.maps_url },
-    { k: "notes", label: "Notes (visible to all plans — do not add contact numbers)", type: "textarea", value: p.notes },
+    { k: "location_features", label: "Location Features / Attributes", type: "textarea", value: locationFeaturesOf(p) },
   ], async vals => {
     const { size_text, ...rest } = vals;
     const row = { ...rest, ...parseSizeInput(size_text, p.size_unit),
@@ -1476,7 +1494,7 @@ function propDetail(pid) {
     <table class="detailtable"><tbody>
       ${rows.map(([k, v, raw]) => `<tr><th>${k}</th><td>${raw ? v : esc(v)}</td></tr>`).join("")}
     </tbody></table>
-    ${p.notes ? `<label>Notes</label><p style="margin:2px 0">${esc(p.notes)}</p>` : ""}
+    ${locationFeaturesOf(p) ? `<label>Location Features / Attributes</label><p style="margin:2px 0">${esc(locationFeaturesOf(p))}</p>` : ""}
     ${p.maps_url ? `<p><a href="${esc(p.maps_url)}" target="_blank" rel="noopener">View on Google Maps</a></p>` : ""}
     ${p.original_message ? `<label>Original WhatsApp message</label>
       <p class="mut" style="white-space:pre-wrap">${esc(p.original_message)}</p>` : ""}
@@ -1506,11 +1524,13 @@ function propDetail(pid) {
 
 function exportCsv(list) {
   const cols = ["title","category","deal_type","location","block_sector","landmark",
-    "rooms","size","price","status","utilities","lift_available","contact","created_at"];
+    "rooms","size","price","status","utilities","lift_available",
+    "location_features_attributes","contact","created_at"];
   const csv = [cols.join(",")].concat(list.map(p => cols.map(c =>
     `"${String((c === "block_sector" ? blockSectorOf(p)
       : c === "size" ? sizeTextOf(p)
       : c === "lift_available" ? (p.lift_available === true ? "Yes" : p.lift_available === false ? "No" : "")
+      : c === "location_features_attributes" ? locationFeaturesOf(p)
       : p[c]) ?? "").replace(/"/g, '""')}"`).join(","))).join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
@@ -1555,7 +1575,7 @@ function vInbox() {
         <div><label>Status</label><select id="w-status">${STATUSES.map(s => `<option>${s}</option>`).join("")}</select></div>
         <div><label>Owner / Dealer name</label><input id="w-owner_name" value="${esc(parsed.ownerName || "")}"></div>
         <div><label>Maps URL (optional)</label><input id="w-maps_url"></div>
-        <div><label>Notes (visible to all plans — do not add contact numbers)</label><input id="w-notes"></div>
+        <div><label>Location Features / Attributes</label><input id="w-location_features" value="${esc(parsed.locationFeatures || "")}"></div>
       </div>
       <label>Images / videos</label>
       <input id="w-files" type="file" accept="image/*,video/*" multiple>
@@ -1610,6 +1630,8 @@ async function saveInboxProperty() {
       if (!dupRow.landmark && g("landmark")) patch.landmark = g("landmark");
       if (!dupRow.rooms && g("rooms")) patch.rooms = g("rooms");
       if (!dupRow.utilities && g("utilities")) patch.utilities = g("utilities");
+      if (!locationFeaturesOf(dupRow) && g("location_features"))
+        patch.location_features = g("location_features");
       if (dupRow.lift_available == null && g("liftAvailable"))
         patch.lift_available = g("liftAvailable") === "Yes";
       if (!dupRow.price && price) patch.price = price;
@@ -1637,7 +1659,8 @@ async function saveInboxProperty() {
       price: g("price") ? Number(g("price")) : null, contact: g("contact"),
       owner_name: g("owner_name"), status: $("#w-status").value,
       source_group: group || null, original_message: msg,
-      fingerprint: fp, maps_url: g("maps_url"), notes: g("notes"),
+      fingerprint: fp, maps_url: g("maps_url"),
+      location_features: g("location_features"),
       created_by: user.id };
     const ins = await propertyWrite(x => sb.from("properties").insert(x).select().single(), row);
     if (ins.error) throw ins.error;
@@ -1733,7 +1756,7 @@ function matchScore(lead, p) {
   const w = cache.config;
   const total = (w.location_weight + w.size_weight + w.budget_weight + w.features_weight) || 100;
   let loc = 0, size = 0, budget = 0, feat = 0;
-  const hay = [p.location, blockSectorOf(p), p.landmark, p.rooms, p.title].filter(Boolean).join(" ").toLowerCase();
+  const hay = [p.location, blockSectorOf(p), p.landmark, p.rooms, p.title, locationFeaturesOf(p)].filter(Boolean).join(" ").toLowerCase();
   if (lead.location) loc = hay.includes(lead.location.toLowerCase()) ? 1
     : lead.location.toLowerCase().split(/\s+/).some(t => t.length > 2 && hay.includes(t)) ? 0.5 : 0;
   const ls = parseFloat(lead.size), ps = parseFloat(p.size);
@@ -1741,7 +1764,7 @@ function matchScore(lead, p) {
   if (lead.budget_max && p.price) budget = p.price <= lead.budget_max ? 1
     : Math.max(0, 1 - (p.price - lead.budget_max) / lead.budget_max);
   const req = (lead.requirement_type || "").toLowerCase();
-  const feats = [p.category, p.deal_type, p.utilities,
+  const feats = [p.category, p.deal_type, p.utilities, locationFeaturesOf(p),
     p.lift_available === true ? "Lift" : ""].filter(Boolean);
   feat = feats.length ? feats.filter(x => req.includes(String(x).toLowerCase().split(" ")[0]) ||
     (lead.category && x === lead.category)).length / feats.length : 0;

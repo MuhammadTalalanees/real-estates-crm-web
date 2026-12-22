@@ -101,8 +101,12 @@ create table if not exists public.properties (
   original_message text,            -- sirf PREMIUM ko visible (asli WhatsApp message)
   fingerprint      text unique,     -- duplicate check; null ho to multiple chal sakte hain
   maps_url         text,
-  notes            text,            -- NOTE: notes mein contact number na likho,
-                                    -- ye free/standard users ko bhi dikhta hai
+  location_features text,           -- Location Features / Attributes (corner,
+                                    -- facing park, near school waghera).
+                                    -- NOTE: is mein contact number na likho,
+                                    -- ye sab plans ko dikhta hai. Purana naam
+                                    -- notes tha; live DB par rename ke liye
+                                    -- migration-location-features.sql chalao.
   landmark         text,            -- near landmark (sab plans ko visible)
   block_sector     text,            -- combined Block / Sector / Phase / Precinct
   utilities        text,            -- utilities available (jo mention ho wahi)
@@ -512,7 +516,8 @@ select
   case when me.plan = 'premium' then r.original_message else null end as original_message,
   r.fingerprint,
   r.maps_url,
-  r.notes,
+  r.location_features,
+  r.location_features as notes,  -- purane code ke liye alias
   r.created_by,
   r.created_at,
   r.updated_at,
@@ -562,7 +567,8 @@ select
   case when public.my_plan() = 'premium' then pr.original_message else null end as original_message,
   pr.fingerprint,
   pr.maps_url,
-  pr.notes,
+  pr.location_features,
+  pr.location_features as notes,  -- purane code ke liye alias
   pr.created_by,
   pr.created_at,
   pr.updated_at,
@@ -1088,7 +1094,8 @@ as $$
           'utilities', pr.utilities,
           'lift_available', pr.lift_available,
           'status', pr.status,
-          'notes', pr.notes,
+          'location_features', pr.location_features,
+          'notes', pr.location_features,  -- purane code ke liye alias
           'maps_url', pr.maps_url,
           'created_at', pr.created_at
         ) as prop

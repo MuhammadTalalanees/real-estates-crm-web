@@ -199,7 +199,7 @@ WhatsApp Deal Inbox se add hongi.
 - Asal hifazat **RLS policies** hain (`supabase/schema.sql`) — schema chalaye
   baghair site live mat karo.
 - Bucket `property-media` **private** rakho; media signed URL se khulta hai.
-- Property ke **notes mein contact number na likho** — notes Light users ko
+- Property ke **Location Features / Attributes mein contact number na likho** — ye field sab plans ko
   bhi dikhta hai. Contact sirf `contact` field mein rakho (wo hidden rehta hai).
 - Jo cheez WhatsApp message mein mention na ho, wo field EMPTY rehta hai —
   kuch invent nahi hota.
@@ -209,7 +209,7 @@ WhatsApp Deal Inbox se add hongi.
 - `profiles`: id, email, full_name, role, plan, plan_expiry, daily_limit
 - `properties`: title, category, deal_type, location, sector, block, size,
   size_unit, price, contact, owner_name, facing, corner (boolean), status,
-  source_group, original_message, fingerprint, maps_url, notes, created_by
+  source_group, original_message, fingerprint, maps_url, location_features, created_by
 - `property_media`: property_id, media_type, storage_path, url
 - `leads`: owner_id, name, contact, category, location, budget_min,
   budget_max, size, size_unit, requirement_type, source, priority,
