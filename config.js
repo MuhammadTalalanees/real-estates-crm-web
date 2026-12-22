@@ -13,4 +13,4 @@ window.SUPABASE_ANON_KEY = "sb_publishable_-P0LnHUPghGm0IVf0T9L0g_vAInto4c";
 // "https://real-estates.<account>.workers.dev" — phir share link
 // <base>/<token> wala saaf link jayega. Khali ho to purana link
 // (Edge Function, warna direct) fallback chalta hai.
-window.SHARE_LINK_BASE = "";
+window.SHARE_LINK_BASE = "https://real-estates.iqplayz456.workers.dev";
