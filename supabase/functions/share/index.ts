@@ -10,8 +10,14 @@
 //   og:description category / deal / size / rooms waghera
 //   og:image       pehli property image (isi function ke ?img=1 se,
 //                  taaki signed URL expire honay ka masla na ho)
-// Insaan (browser) ko JavaScript se asal shared page par bhej diya jata
-// hai; crawler JS nahi chalata, use sirf OG tags milte hain.
+// Supabase Edge Function HTML ko text/plain serve karta hai, is liye
+// page ke andar wala JavaScript redirect insaan ke browser mein nahi
+// chalta tha aur poora HTML code text mein dikhta tha (22 Dec 2026
+// Talal ka screenshot). Is liye ab User-Agent dekha jata hai:
+//   * Crawler bots (WhatsApp/Facebook/Twitter/Telegram waghera) ko
+//     OG tags wala HTML milta hai — thumbnail ke liye.
+//   * Asal browser/insaan ko seedha 302 redirect asal shared page par
+//     (GitHub Pages ?share=<token>) — code kabhi nazar nahi aata.
 //
 // Security:
 //   * Koi secret code mein nahi. SUPABASE_URL aur SUPABASE_ANON_KEY
@@ -46,6 +52,35 @@ const CORS = {
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
 };
+
+// Link-preview crawlers: inko OG HTML chahiye (thumbnail/title ke liye).
+// Baaki sab (asal browsers, WhatsApp ke andar khulne wala browser bhi)
+// insaan hain — unko 302 redirect asal shared page par milta hai.
+const CRAWLER_RE =
+  /facebookexternalhit|facebot|meta-external|twitterbot|telegrambot|linkedinbot|slackbot|slack-imgproxy|discordbot|pinterest|googlebot|bingbot|applebot|embedly|redditbot|quora link preview|skypeuripreview|vkshare|viber|kakaotalk|line-poker|snapchat|bot|crawler|spider|preview/i;
+
+function isCrawler(req: Request): boolean {
+  const ua = (req.headers.get("user-agent") ?? "").trim();
+  // WhatsApp ka preview crawler "WhatsApp/2.x ..." se shuru hota hai.
+  // WhatsApp ke andar link kholne wala asal browser Mozilla wala UA
+  // bhejta hai — wo insaan hai, use redirect milna chahiye.
+  if (/^whatsapp\//i.test(ua)) return true;
+  return CRAWLER_RE.test(ua);
+}
+
+// Title/description mein sirf simple ASCII punctuation rakho — em dash
+// waghera preview mein mojibake (a-circumflex wali ghalat shakl) ban
+// kar dikhta tha. Data ke andar ke aise characters bhi saaf kar do.
+function cleanText(s: unknown): string {
+  return String(s ?? "")
+    .replace(/[—–]/g, "-")
+    .replace(/[·•]/g, "|")
+    .replace(/…/g, "...")
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 function esc(s: unknown): string {
   return String(s ?? "")
@@ -126,10 +161,11 @@ function htmlPage(opts: {
 <meta name="twitter:title" content="${esc(title)}">
 <meta name="twitter:description" content="${esc(description)}">
 <meta name="twitter:image" content="${esc(image)}">
+<meta http-equiv="refresh" content="0; url=${esc(target)}">
 <script>location.replace(${JSON.stringify(target)});</script>
 </head>
 <body style="font-family:system-ui,sans-serif;text-align:center;padding:48px 16px;color:#1f2937">
-<p>Opening shared property…</p>
+<p>Opening shared property...</p>
 <p><a href="${esc(target)}">Tap here if it does not open automatically</a></p>
 </body>
 </html>`;
@@ -148,6 +184,23 @@ Deno.serve(async (req: Request) => {
     (UUID_RE.test(pathId) ? pathId : "");
   const target = SITE + (UUID_RE.test(id) ? `?share=${id}` : "");
   const canonical = `${SUPABASE_URL}/functions/v1/share?id=${id}`;
+
+  // Asal insaan/browser: seedha 302 redirect asal shared page par.
+  // (Edge Function ka HTML text/plain aata hai, is liye HTML page
+  // bhejne se insaan ko poora code text mein dikhta tha.)
+  // Cache bilkul nahi — warna ye redirect crawler ko bhi cache se mil
+  // sakta hai aur WhatsApp thumbnail ghayab ho jayega.
+  if (!url.searchParams.has("img") && !isCrawler(req)) {
+    return new Response(null, {
+      status: 302,
+      headers: {
+        ...CORS,
+        "Location": target,
+        "Cache-Control": "no-store",
+        "Vary": "User-Agent",
+      },
+    });
+  }
 
   const data = UUID_RE.test(id) ? await getShared(id) : null;
 
@@ -186,7 +239,7 @@ Deno.serve(async (req: Request) => {
     return Response.redirect(FALLBACK_IMAGE, 302);
   }
 
-  let title = "Shared Property — Real Estate CRM";
+  let title = "Shared Property - Real Estate CRM";
   let description = "View shared property photos, videos and full details.";
   let image = FALLBACK_IMAGE;
 
@@ -195,7 +248,7 @@ Deno.serve(async (req: Request) => {
     const p = props[0];
     const price = fmtPrice(p.price);
     title = [p.title || "Property", p.location, price]
-      .filter(Boolean).join(" — ");
+      .filter(Boolean).map(cleanText).filter(Boolean).join(" - ");
     if (props.length > 1) title += ` (+${props.length - 1} more)`;
     const bits = [
       p.category,
@@ -207,9 +260,9 @@ Deno.serve(async (req: Request) => {
       p.location_features || p.notes || "",
       p.status,
     ].filter(Boolean);
-    description = (bits.join(" · ") ||
+    description = (bits.map(cleanText).filter(Boolean).join(" | ") ||
       "View shared property photos, videos and full details.") +
-      " — tap to view photos & full details.";
+      " - tap to view photos & full details.";
     if (firstImage(data)) image = `${canonical}&img=1`;
   }
 
@@ -222,7 +275,10 @@ Deno.serve(async (req: Request) => {
         ...CORS,
         "Content-Type": "text/html; charset=utf-8",
         // Crawler ko taaza mile, lekin har hit par database na mare.
+        // Vary zaroori hai: insaan ko redirect aur crawler ko ye HTML
+        // milta hai — cache dono ko alag rakhe.
         "Cache-Control": "public, max-age=300",
+        "Vary": "User-Agent",
       },
     },
   );
