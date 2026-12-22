@@ -1255,7 +1255,7 @@ async function renderShared(shareId) {
   } catch (e) { console.warn("shared", e.message || e); }
   if (!data || !Array.isArray(data.properties) || !data.properties.length) {
     $("#app").innerHTML = `<div class="sharedwrap">
-      <div class="sharedhead"><h2>Real Estate CRM</h2></div>
+      <div class="sharedhead"><h2>Real Estate</h2></div>
       <div class="card"><h3 style="margin:0 0 6px">Link not available</h3>
       <p class="mut" style="margin:0">This share link is invalid or the property is no longer available.</p></div></div>`;
     return;
@@ -1271,7 +1271,7 @@ async function renderShared(shareId) {
     media.forEach(m => { m._signed_url = byPath[m.storage_path] || ""; });
   }
   const first = props[0];
-  document.title = `${first.title || "Shared Property"}${first.location ? " — " + first.location : ""} | Real Estate CRM`;
+  document.title = `${first.title || "Shared Property"}${first.location ? " — " + first.location : ""} | Real Estate`;
   const firstImg = media.find(m => m.media_type !== "video" && mediaUrl(m));
   if (firstImg) document.querySelector('meta[property="og:image"]')
     ?.setAttribute("content", mediaUrl(firstImg));
@@ -1305,9 +1305,9 @@ async function renderShared(shareId) {
     </div>`;
   };
   $("#app").innerHTML = `<div class="sharedwrap">
-    <div class="sharedhead"><h2>Real Estate CRM</h2></div>
+    <div class="sharedhead"><h2>Real Estate</h2></div>
     ${props.map(cardHtml).join("")}
-    <p class="mut" style="text-align:center">Shared via Real Estate CRM</p></div>`;
+    <p class="mut" style="text-align:center">Shared via Real Estate</p></div>`;
   bindSliders();
 }
 
