@@ -12,6 +12,16 @@
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Real Estate CRM</title>
+<meta name="description" content="Shared property details — view photos, videos and full details.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Real Estate CRM">
+<meta property="og:title" content="Shared Property — Real Estate CRM">
+<meta property="og:description" content="View shared property photos, videos and full details.">
+<meta property="og:image" content="https://muhammadtalalanees.github.io/real-estates-crm-web/icon-512.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Shared Property — Real Estate CRM">
+<meta name="twitter:description" content="View shared property photos, videos and full details.">
+<meta name="twitter:image" content="https://muhammadtalalanees.github.io/real-estates-crm-web/icon-512.png">
 <style>
 /* ERPNext-style clean professional theme */
 :root{--blue:#2490EF;--blue2:#1a73d8;--bg:#F8F9FA;--card:#fff;--ink:#1f272e;--mut:#74808b;
@@ -208,6 +218,25 @@ border:1px solid var(--line);background:#eef1f3;display:flex;align-items:center;
 .score{font-weight:600}.score.ex{color:var(--ok)}.score.gd{color:var(--blue2)}
 .score.fr{color:var(--warn)}.score.wk{color:var(--mut)}
 #mobilenav{display:none}
+/* Share: selection checkboxes, share dialog, bina-login shared view. */
+.selcheck{width:17px;height:17px;accent-color:var(--blue);cursor:pointer;flex:0 0 auto}
+.invtable td.selcol,.invtable th.selcol{text-align:center;padding-left:4px;padding-right:2px}
+tr.rowselected td{background:#e6f2fd!important}
+.cardselected{outline:2px solid var(--blue);outline-offset:-2px}
+.sharebar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.modal .box.sharebox{max-width:460px;padding:22px}
+.sharebox h3{margin:0 0 6px;font-size:16px}
+.sharebox .sharelink{display:flex;gap:8px;margin:14px 0}
+.sharebox .sharelink input{flex:1;min-width:0}
+.sharebox .shareopts{display:grid;gap:8px}
+.sharebox .shareopts .btn{padding:10px 14px;font-size:14px;text-align:center;text-decoration:none}
+.btn.wa{background:#25d366;border-color:#25d366;color:#fff}
+.btn.wa:hover{background:#1eb85a;border-color:#1eb85a}
+.sharedwrap{max-width:860px;margin:0 auto;padding:18px 14px 40px}
+.sharedhead{background:var(--blue);color:#fff;border-radius:10px;padding:18px 20px;margin-bottom:16px}
+.sharedhead h2{color:#fff;margin:0 0 4px;font-size:20px}
+.sharedhead p{margin:0;opacity:.92;font-size:13px}
+.sharedwrap .detailslider{height:min(420px,60vh);margin:12px 0 4px}
 @media(max-width:820px){#mobilenav{display:flex;gap:6px;overflow-x:auto;padding:2px 0 12px;-webkit-overflow-scrolling:touch}
 #mobilenav button{white-space:nowrap;background:#fff;border:1px solid #d1d8dd;border-radius:999px;padding:5px 12px;font-size:12px;color:#36414c}
 #mobilenav button.on{background:#e6f2fd;color:var(--blue2);font-weight:600;border-color:#bcd9f7}
@@ -382,6 +411,10 @@ async function boot() {
     return;
   }
   sb = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+  /* Share link (?share=<id>): bina login sirf shared properties,
+     view-only — poora dashboard bilkul nahi khulta. */
+  const shareId = new URLSearchParams(location.search).get("share");
+  if (shareId) return renderShared(shareId);
   const { data } = await sb.auth.getSession();
   user = data.session?.user || null;
   sb.auth.onAuthStateChange((_e, session) => {
@@ -793,7 +826,10 @@ function propTable(list) {
       .filter(Boolean).join(" · ");
     const locSub = [blockSectorOf(p), p.landmark ? "Near " + p.landmark : ""]
       .filter(Boolean).join(" · ");
-    return `<tr data-prop-row="${p.id}" tabindex="0" title="Open property details">
+    return `<tr data-prop-row="${p.id}" tabindex="0" title="Open property details"
+        class="${selectedProps.has(p.id) ? "rowselected" : ""}">
+      <td class="selcol"><input type="checkbox" class="selcheck" data-select-prop="${p.id}"
+        ${selectedProps.has(p.id) ? "checked" : ""} aria-label="Select property to share"></td>
       <td><div class="propname"><span class="thumb">${thumb}</span>
         <span><b>${esc(p.title || "Property")}</b>${propSub
           ? `<br><span class="sub">${esc(propSub)}</span>` : ""}</span></div></td>
@@ -806,6 +842,7 @@ function propTable(list) {
       <td><div class="actions">
         <button class="btn ghost sm" data-detail="${p.id}">Detail</button>
         <button class="btn ghost sm" data-copy="${p.id}">Copy</button>
+        <button class="btn ghost sm" data-share="${p.id}">Share</button>
         <button class="btn ${isShortlisted(p.id) ? "" : "ghost"} sm" data-short="${p.id}"
           title="${isShortlisted(p.id) ? "Shortlisted" : "Shortlist"}">${isShortlisted(p.id) ? "★" : "☆"}</button>
         ${isAdmin() ? `<button class="btn ghost sm" data-edit-prop="${p.id}">Edit</button>
@@ -813,10 +850,11 @@ function propTable(list) {
       </div></td></tr>`;
   }).join("");
   return `<div class="card tablewrap" style="padding:0"><table class="invtable">
-    <colgroup><col style="width:27%"><col style="width:19%"><col style="width:11%">
+    <colgroup><col style="width:4%"><col style="width:25%"><col style="width:18%"><col style="width:11%">
     <col style="width:12%"><col style="width:11%"><col style="width:8%">
-    <col style="width:12%"></colgroup>
-    <thead><tr><th>Property</th><th>Location</th><th class="price">Price</th>
+    <col style="width:11%"></colgroup>
+    <thead><tr><th class="selcol"><input type="checkbox" class="selcheck" id="sel-all"
+      aria-label="Select all properties"></th><th>Property</th><th>Location</th><th class="price">Price</th>
     <th>Contact</th><th>Status</th><th>Added</th><th>Actions</th></tr></thead>
     <tbody>${rows}</tbody></table></div>`;
 }
@@ -862,6 +900,7 @@ function vInventory() {
         <button type="button" id="i-view-cards" class="${invView === "cards" ? "on" : ""}">Cards</button>
       </span>
       <button class="btn ghost" id="i-csv">CSV export (${list.length})</button>
+      <span class="sharebar" id="i-sharebar" style="margin-top:0"></span>
       <span class="mut">${list.length} properties ${effectivePlan() === "free"
         ? "— Free plan: 20 per day, contacts hidden"
         : effectivePlan() === "standard" ? "— Standard plan: 100 per day, videos on Premium" : ""}</span></div></div>
@@ -877,6 +916,7 @@ function vInventory() {
   $("#i-view-table").onclick = () => setView("table");
   $("#i-view-cards").onclick = () => setView("cards");
   bindPropCards();
+  bindSelection(list);
   if (isAdmin()) document.querySelectorAll("[data-status-prop]").forEach(sel =>
     sel.onchange = () => changePropertyStatus(sel.dataset.statusProp, sel.value, sel));
 }
@@ -967,8 +1007,12 @@ function propCard(p, opts = {}) {
   const media = mediaOf(p.id);
   const imgs = media.filter(m => m.media_type !== "video" && mediaUrl(m));
   const vids = isPremium() ? media.filter(m => m.media_type === "video" && mediaUrl(m)) : [];
-  return `<div class="card propcard" data-prop-card="${p.id}" title="Open property details">
-    <div class="row spread"><b>${esc(p.title || "Property")}</b>
+  return `<div class="card propcard ${selectedProps.has(p.id) ? "cardselected" : ""}"
+      data-prop-card="${p.id}" title="Open property details">
+    <div class="row spread"><span class="row" style="gap:8px">
+      <input type="checkbox" class="selcheck" data-select-prop="${p.id}"
+        ${selectedProps.has(p.id) ? "checked" : ""} aria-label="Select property to share">
+      <b>${esc(p.title || "Property")}</b></span>
       <span class="badge">${esc(p.status || "Available")}</span></div>
     <p class="mut" style="margin:6px 0">${esc([p.category, p.deal_type,
       sizeTextOf(p), p.rooms, p.location, blockSectorOf(p),
@@ -988,6 +1032,7 @@ function propCard(p, opts = {}) {
     <div class="row mt">
       <button class="btn ghost sm" data-detail="${p.id}">Detail</button>
       <button class="btn ghost sm" data-copy="${p.id}">Copy</button>
+      <button class="btn ghost sm" data-share="${p.id}">Share</button>
       ${opts.shortlistId
         ? `<button class="btn danger sm" data-unshort="${opts.shortlistId}">Remove from shortlist</button>`
         : `<button class="btn ${isShortlisted(p.id) ? "" : "ghost"} sm" data-short="${p.id}">
@@ -1051,6 +1096,178 @@ async function copyProperty(pid) {
   }
   toast("Copied");
 }
+/* ================= share links =================
+   Single Share har property par, aur inventory mein checkbox select
+   karke multiple share. Link bina login khulta hai lekin sirf shared
+   properties view-only dikhti hain (database RPC token check karta hai).
+   Contact sirf tab share hota hai jab share karne wale ka plan contact
+   dekh sakta ho (Free ke share mein contact kabhi nahi); videos sirf
+   Premium share mein. Database policy bhi yehi check karti hai. */
+const selectedProps = new Set();
+function bindSelection(list) {
+  const bar = $("#i-sharebar");
+  const paint = () => {
+    const n = selectedProps.size;
+    if (bar) bar.innerHTML = n ? `
+      <button class="btn" id="i-share-selected">Share selected (${n})</button>
+      <button class="btn ghost" id="i-clear-selected">Clear</button>` : "";
+    const sbBtn = $("#i-share-selected"), clBtn = $("#i-clear-selected");
+    if (sbBtn) sbBtn.onclick = () => shareProperties([...selectedProps]);
+    if (clBtn) clBtn.onclick = () => { selectedProps.clear(); vInventory(); };
+    const all = $("#sel-all");
+    if (all) {
+      const visible = list.map(p => p.id);
+      all.checked = visible.length > 0 && visible.every(id => selectedProps.has(id));
+      all.indeterminate = !all.checked && visible.some(id => selectedProps.has(id));
+    }
+  };
+  document.querySelectorAll("[data-select-prop]").forEach(cb => {
+    cb.onclick = e => e.stopPropagation();
+    cb.onchange = () => {
+      if (cb.checked) selectedProps.add(cb.dataset.selectProp);
+      else selectedProps.delete(cb.dataset.selectProp);
+      const row = cb.closest("tr"), card = cb.closest(".propcard");
+      if (row) row.classList.toggle("rowselected", cb.checked);
+      if (card) card.classList.toggle("cardselected", cb.checked);
+      paint();
+    };
+  });
+  const all = $("#sel-all");
+  if (all) all.onchange = () => {
+    list.forEach(p => all.checked ? selectedProps.add(p.id) : selectedProps.delete(p.id));
+    vInventory();
+  };
+  paint();
+}
+function shareTextFor(props, url) {
+  const lines = props.slice(0, 5).map(p =>
+    `• ${p.title || "Property"}${p.location ? " — " + p.location : ""}` +
+    `${p.price != null ? " — " + fmtPriceCopy(p.price) : ""}`);
+  if (props.length > 5) lines.push(`• and ${props.length - 5} more`);
+  return `${props.length === 1 ? "Property details" : props.length + " properties"}:\n` +
+    lines.join("\n") + `\n\nView photos & full details:\n${url}`;
+}
+async function shareProperties(ids) {
+  ids = [...new Set(ids)].filter(Boolean);
+  if (!ids.length) return toast("Select at least one property to share", false);
+  const props = ids.map(id => cache.properties.find(x => x.id === id)
+    || cache.shortlistProperties.find(x => x.id === id)).filter(Boolean);
+  const { data, error } = await sb.from("property_shares").insert({
+    property_ids: ids,
+    include_contact: canSeeContact(),
+    include_videos: isPremium(),
+    created_by: user.id,
+  }).select("id").single();
+  if (error || !data?.id) {
+    console.error("share", error);
+    return toast(/property_shares|schema cache|relation/i.test(error?.message || "")
+      ? "Share needs the database update first — please apply the share migration."
+      : "Share link could not be created: " + (error?.message || "unknown error"), false);
+  }
+  const url = `${location.origin}${location.pathname}?share=${data.id}`;
+  const text = shareTextFor(props.length ? props : ids.map(id => ({ id })), url);
+  const wrap = document.createElement("div");
+  wrap.className = "modal confirm-modal";
+  wrap.innerHTML = `<div class="box sharebox" role="dialog" aria-modal="true" aria-label="Share property">
+    <h3>Share ${ids.length === 1 ? "property" : ids.length + " properties"}</h3>
+    <p class="mut" style="margin:0">Anyone with this link can view ${ids.length === 1 ? "this property" : "these properties"} — no login needed, view only.${canSeeContact() ? " Contact number is included." : " Contact number is not included on the Free plan."}</p>
+    <div class="sharelink"><input readonly value="${esc(url)}" id="share-url" aria-label="Share link">
+      <button class="btn ghost" id="share-copy">Copy Link</button></div>
+    <div class="shareopts">
+      <a class="btn wa" target="_blank" rel="noopener"
+        href="https://wa.me/?text=${encodeURIComponent(text)}">Share on WhatsApp</a>
+      ${navigator.share ? '<button class="btn" id="share-more">More options…</button>' : ""}
+      <button class="btn ghost" data-x>Close</button>
+    </div></div>`;
+  document.body.appendChild(wrap);
+  const close = () => wrap.remove();
+  wrap.querySelector("[data-x]").onclick = close;
+  wrap.onclick = e => { if (e.target === wrap) close(); };
+  wrap.querySelector("#share-copy").onclick = async () => {
+    const input = wrap.querySelector("#share-url");
+    try { await navigator.clipboard.writeText(url); }
+    catch { input.select(); document.execCommand("copy"); }
+    toast("Link copied");
+  };
+  const more = wrap.querySelector("#share-more");
+  if (more) more.onclick = async () => {
+    try {
+      await navigator.share({ title: "Shared Property — Real Estate CRM", text, url });
+    } catch { /* user cancelled the share sheet */ }
+  };
+  wrap.querySelector("#share-url").select();
+}
+/* Bina-login shared view: sirf shared properties, view only.
+   Dashboard/sidebar/plan kuch nahi — bas header + property cards. */
+async function renderShared(shareId) {
+  $("#app").innerHTML = `<div class="sharedwrap"><div class="card">
+    <p class="mut" style="margin:0">Loading shared properties…</p></div></div>`;
+  let data = null;
+  try {
+    const r = await sb.rpc("get_shared_properties", { p_share_id: shareId });
+    if (r.error) throw r.error;
+    data = r.data;
+  } catch (e) { console.warn("shared", e.message || e); }
+  if (!data || !Array.isArray(data.properties) || !data.properties.length) {
+    $("#app").innerHTML = `<div class="sharedwrap">
+      <div class="sharedhead"><h2>Real Estate CRM</h2>
+      <p>Shared property</p></div>
+      <div class="card"><h3 style="margin:0 0 6px">Link not available</h3>
+      <p class="mut" style="margin:0">This share link is invalid or the property is no longer available.</p></div></div>`;
+    return;
+  }
+  const props = data.properties, media = data.media || [];
+  /* Media signed URLs: anon policy sirf shared property ki files deti hai. */
+  const paths = media.filter(m => !m.url && m.storage_path).map(m => m.storage_path);
+  if (paths.length) {
+    const { data: signed } = await sb.storage.from("property-media")
+      .createSignedUrls(paths, 3600);
+    const byPath = Object.fromEntries((signed || []).filter(x => x.signedUrl)
+      .map(x => [x.path, x.signedUrl]));
+    media.forEach(m => { m._signed_url = byPath[m.storage_path] || ""; });
+  }
+  const first = props[0];
+  document.title = `${first.title || "Shared Property"}${first.location ? " — " + first.location : ""} | Real Estate CRM`;
+  const firstImg = media.find(m => m.media_type !== "video" && mediaUrl(m));
+  if (firstImg) document.querySelector('meta[property="og:image"]')
+    ?.setAttribute("content", mediaUrl(firstImg));
+  const cardHtml = p => {
+    const items = media.filter(m => m.property_id === p.id && mediaUrl(m));
+    const status = p.status || "Available";
+    const rows = [
+      ["Category", p.category], ["Deal type", p.deal_type],
+      ["Size", sizeTextOf(p)], ["Location", p.location],
+      ["Block / Sector / Phase / Precinct", blockSectorOf(p)],
+      ["Landmark", p.landmark ? "Near " + p.landmark : ""],
+      ["Rooms", p.rooms],
+      ["Lift Available", p.lift_available === true ? "Yes" : p.lift_available === false ? "No" : ""],
+      ["Utilities Available", p.utilities],
+      ["Price", fmtPriceCopy(p.price) || fmtRs(p.price)],
+      ["Contact", p.contact
+        ? `<a href="tel:${esc(String(p.contact).replace(/[^+\d]/g, ""))}">${esc(p.contact)}</a>` : "", true],
+      ["Owner / Dealer", p.owner_name],
+      ["Status", `<span class="badge ${statusClass(status)}">${esc(status)}</span>`, true],
+      ["Added date", fmtDate(p.created_at)],
+    ].filter(([, v]) => v != null && String(v).trim() !== "");
+    return `<div class="card">
+      <div class="row spread"><h3 style="margin:0;font-size:17px">${esc(p.title || "Property")}</h3>
+      <span class="badge ${statusClass(status)}">${esc(status)}</span></div>
+      ${mediaSlider(items, "detailslider")}
+      <table class="detailtable"><tbody>
+        ${rows.map(([k, v, raw]) => `<tr><th>${k}</th><td>${raw ? v : esc(v)}</td></tr>`).join("")}
+      </tbody></table>
+      ${p.notes ? `<label>Notes</label><p style="margin:2px 0">${esc(p.notes)}</p>` : ""}
+      ${p.maps_url ? `<p><a href="${esc(p.maps_url)}" target="_blank" rel="noopener">View on Google Maps</a></p>` : ""}
+    </div>`;
+  };
+  $("#app").innerHTML = `<div class="sharedwrap">
+    <div class="sharedhead"><h2>Real Estate CRM</h2>
+    <p>${props.length === 1 ? "Shared property — view only" : props.length + " shared properties — view only"}</p></div>
+    ${props.map(cardHtml).join("")}
+    <p class="mut" style="text-align:center">Shared via Real Estate CRM</p></div>`;
+  bindSliders();
+}
+
 function bindPropCards() {
   bindSliders();
   /* Row/card click par detail modal khule; andar ke buttons, status
@@ -1071,6 +1288,7 @@ function bindPropCards() {
   document.querySelectorAll("[data-short]").forEach(b => b.onclick = () => toggleShortlist(b.dataset.short));
   document.querySelectorAll("[data-detail]").forEach(b => b.onclick = () => propDetail(b.dataset.detail));
   document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copyProperty(b.dataset.copy));
+  document.querySelectorAll("[data-share]").forEach(b => b.onclick = () => shareProperties([b.dataset.share]));
   if (isAdmin()) {
     document.querySelectorAll("[data-edit-prop]").forEach(b => b.onclick = () => propertyEditForm(b.dataset.editProp));
     document.querySelectorAll("[data-del-prop]").forEach(b => b.onclick = () => deleteProperty(b.dataset.delProp));
@@ -1246,6 +1464,7 @@ function propDetail(pid) {
       <p class="mut" style="white-space:pre-wrap">${esc(p.original_message)}</p>` : ""}
     <div class="detailactions">
       <button class="btn ghost" id="d-copy">Copy</button>
+      <button class="btn ghost" id="d-share">Share</button>
       <button class="btn ${isShortlisted(pid) ? "" : "ghost"}" id="d-short">${isShortlisted(pid) ? "★ Shortlisted" : "☆ Shortlist"}</button>
       ${isAdmin() ? `<button class="btn ghost" id="d-edit">Edit</button>
       <button class="btn danger" id="d-delete">Delete</button>` : ""}
@@ -1260,6 +1479,7 @@ function propDetail(pid) {
   wrap.onkeydown = e => { if (e.key === "Escape") close(); };
   wrap.querySelector("#d-short").onclick = () => { close(); toggleShortlist(pid); };
   wrap.querySelector("#d-copy").onclick = () => copyProperty(pid);
+  wrap.querySelector("#d-share").onclick = () => shareProperties([pid]);
   if (isAdmin()) {
     wrap.querySelector("#d-edit").onclick = () => { close(); propertyEditForm(pid); };
     wrap.querySelector("#d-delete").onclick = () => { close(); deleteProperty(pid); };
