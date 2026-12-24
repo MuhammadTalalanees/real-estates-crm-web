@@ -1,8 +1,0 @@
-# Cloudflare Worker: saaf share link (real-estates.<account>.workers.dev/<token>)
-# Browser se deploy karna hai to ye file zaroori nahi — dashboard mein
-# Worker naam "real-estates" bana kar worker.js ka code paste kar do.
-# CLI se: npx wrangler deploy
-name = "real-estates"
-main = "worker.js"
-compatibility_date = "2024-11-01"
-workers_dev = true
